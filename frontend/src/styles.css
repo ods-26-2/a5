@@ -111,7 +111,10 @@ textarea { width: 100%; resize: vertical; }
 .chip.est-correto { color: var(--ok); }
 .chip.est-incorreto { color: var(--sev-media); }
 .chip.est-ausente { color: var(--erro); }
-.chip.acao-desligamento { color: var(--erro); }
+.chip.acao-closed { color: var(--mudo); }
+.chip.acao-muted { color: var(--sev-media); }
+.chip.acao-created { color: var(--erro); }
+.chip.acao-acknowledged { color: var(--sev-baixa); }
 .badge { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding: 2px 8px; border-radius: 4px; color: #111; }
 .badge.sev-baixa { background: var(--sev-baixa); }
 .badge.sev-media { background: var(--sev-media); }
@@ -192,3 +195,16 @@ h3 + .barra-linha { margin-top: 4px; }
 .tabela td .acoes { margin: 0; flex-wrap: nowrap; }
 .chip.duvida { background: #3a2f00; color: var(--sev-media); border-color: var(--sev-media); }
 [hidden] { display: none !important; }
+
+/* quadro da câmera (P6) como fundo do editor de zonas */
+.zone-dica {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--mudo); font-size: 14px; pointer-events: none; text-align: center; padding: 12px;
+}
+.zone-dica[hidden] { display: none; }
+.zone-host.inteiro canvas { pointer-events: none; }
+.zone-host.inteiro .zona-atual polygon { fill: #7dd3fc18; }
+.zone-host canvas { position: relative; }
+details.doc-i1 { margin-top: 12px; }
+details.doc-i1 summary { cursor: pointer; color: var(--mudo); }
+details.doc-i1 pre { max-height: 360px; overflow: auto; padding: 10px; border: 1px solid var(--borda); border-radius: 8px; font-size: 12px; }

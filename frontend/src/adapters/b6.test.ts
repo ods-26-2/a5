@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ignorarCliqueNaoPrimario, pontosSvg, poligonoUnico, resolverEpi, timelineDaOcorrencia, urlDoVideo } from './b6';
+import { QUADRO_INTEIRO, aspectoDaCamera, carregarArea, estadoDoDesenho, fecharArea, pontosSvg, poligonoUnico, resolverEpi, rotuloDaCamera, timelineDaOcorrencia, urlDoVideo } from './b6';
 import type { EPI, Ocorrencia } from '../types';
 
 const oc = (extra: Partial<Ocorrencia> = {}): Ocorrencia => ({
@@ -37,9 +37,9 @@ describe('urlDoVideo', () => {
 
 describe('poligonoUnico', () => {
   const zona = { zone_id: 'z', name: 'n', type: 't', points: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }] };
-  it('sem desenho devolve null (mantem o poligono atual)', () => expect(poligonoUnico([])).toBeNull());
+  it('sem desenho devolve null', () => expect(poligonoUnico([])).toBeNull());
   it('uma zona devolve os pontos', () => expect(poligonoUnico([zona])).toEqual(zona.points));
-  it('mais de uma zona e erro', () => expect(() => poligonoUnico([zona, zona])).toThrow(/apenas uma zona/));
+  it('mais de uma zona e erro', () => expect(() => poligonoUnico([zona, zona])).toThrow(/só pode ter uma/));
 });
 
 describe('resolverEpi', () => {
@@ -60,16 +60,63 @@ describe('pontosSvg', () => {
   });
 });
 
-describe('ignorarCliqueNaoPrimario', () => {
-  it('descarta mousedown do botao direito antes de chegar ao canvas, mas deixa o esquerdo passar', () => {
-    const host = document.createElement('div');
-    const canvas = document.createElement('canvas');
-    host.appendChild(canvas);
-    ignorarCliqueNaoPrimario(host);
-    const botoes: number[] = [];
-    canvas.addEventListener('mousedown', (e) => botoes.push(e.button));
-    canvas.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
-    canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true }));
-    expect(botoes).toEqual([0]);
+describe('camera do P6', () => {
+  const cam = { id: 'cam-galpao', nome: 'Galpão principal', largura: 1920, altura: 1080, disponivel: true, zona_id: null, fonte: 'p6-mock' };
+  it('usa a proporcao do quadro no editor', () => {
+    expect(aspectoDaCamera(cam)).toBe('1920 / 1080');
+    expect(aspectoDaCamera({ largura: 1280, altura: 720 })).toBe('1280 / 720');
+    expect(aspectoDaCamera(null)).toBe('16 / 9');
+    expect(aspectoDaCamera({ largura: 0, altura: 0 })).toBe('16 / 9');
+  });
+  it('rotula a opcao com nome, id e resolucao', () => {
+    expect(rotuloDaCamera(cam)).toBe('Galpão principal (cam-galpao) · 1920x1080');
+  });
+  it('quadro inteiro e o retangulo unitario', () => {
+    expect(QUADRO_INTEIRO).toHaveLength(4);
+    expect(pontosSvg(QUADRO_INTEIRO)).toBe('0.00,0.00 100.00,0.00 100.00,100.00 0.00,100.00');
+  });
+});
+
+describe('helpers do editor de zonas (campos internos do B6)', () => {
+  const quadrado = [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.1 }, { x: 0.5, y: 0.5 }, { x: 0.1, y: 0.5 }];
+  const falso = (emDesenho: typeof quadrado, validar = true) => {
+    const e = {
+      currentZone: emDesenho.slice(), completedZones: [] as typeof quadrado[], isDrawingMode: true, render() {},
+      closeCurrentZone() { if (validar) { this.completedZones.push(this.currentZone.slice()); this.currentZone = []; } },
+      stopDrawingMode() { this.isDrawingMode = false; this.currentZone = []; },
+    };
+    return e;
+  };
+
+  it('fecha a area em desenho e sai do modo de desenho', () => {
+    const e = falso(quadrado);
+    expect(fecharArea(e)).toEqual({ ok: true });
+    expect(estadoDoDesenho(e)).toEqual({ emDesenho: 0, fechadas: 1, desenhando: false });
+  });
+  it('com menos de 3 pontos explica o que falta', () => {
+    const e = falso(quadrado.slice(0, 2));
+    const r = fecharArea(e);
+    expect(r.ok).toBe(false);
+    expect(r.motivo).toMatch(/3.*há 2/);
+    expect(estadoDoDesenho(e).emDesenho).toBe(2);
+  });
+  it('area cruzada e recusada pelo editor e nao sai do modo de desenho', () => {
+    const e = falso(quadrado, false);
+    expect(fecharArea(e).ok).toBe(false);
+    expect(estadoDoDesenho(e).desenhando).toBe(true);
+  });
+  it('sem pontos em desenho, ok so se ja ha uma area fechada', () => {
+    const e = falso([]);
+    expect(fecharArea(e).ok).toBe(false);
+    e.completedZones.push(quadrado);
+    expect(fecharArea(e).ok).toBe(true);
+  });
+  it('carrega uma area salva no editor (copia) e ignora area invalida', () => {
+    const e = falso([]);
+    carregarArea(e, quadrado);
+    expect(e.completedZones).toEqual([quadrado]);
+    expect(e.completedZones[0]).not.toBe(quadrado);
+    carregarArea(e, quadrado.slice(0, 2));
+    expect(e.completedZones).toEqual([]);
   });
 });

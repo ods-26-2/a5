@@ -16,7 +16,9 @@ class ZonaCadastro(BaseModel):
     id: str
     nome: str | None = None
     descricao: str | None = None
-    camera_id: str | None = None  # vinculo com a camera (S1) quando o contrato existir
+    # Uma zona pertence a exatamente uma camera (fonte do P6) e nao muda depois de criada:
+    # o poligono e desenhado sobre o quadro dessa camera.
+    camera_id: str
     espaco_coordenadas: str = "imagem_normalizada"
     poligono: list[Ponto] = Field(default_factory=list)
     ativa: bool = True
@@ -27,7 +29,8 @@ class NovaZona(BaseModel):
     id: str = Field(..., min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")
     nome: str | None = None
     descricao: str | None = None
-    camera_id: str | None = None
+    camera_id: str = Field(..., min_length=1)  # tem de existir no P6 e estar livre
+    # Vazio = a zona e o quadro inteiro da camera.
     poligono: list[Ponto] = Field(default_factory=list)
 
     @field_validator("poligono")
@@ -37,7 +40,8 @@ class NovaZona(BaseModel):
 
 
 class AtualizarZona(BaseModel):
-    """Campos ausentes ficam como estao; poligono=[] remove a geometria."""
+    """Campos ausentes ficam como estao; poligono=[] volta para o quadro inteiro.
+    A camera nao muda: se vier, tem de ser a mesma da zona."""
     nome: str | None = None
     descricao: str | None = None
     camera_id: str | None = None

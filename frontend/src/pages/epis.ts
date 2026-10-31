@@ -15,7 +15,7 @@ export function paginaEpis(root: HTMLElement): () => void {
   root.append(
     h('header', { class: 'pagina-topo' },
       h('div', null, h('h1', null, 'EPIs'),
-        h('p', { class: 'sub' }, 'Catálogo global. Os aliases são os nomes de classe que o detector (I9) pode emitir; vale sem diferenciar maiúsculas e acentos.'))),
+        h('p', { class: 'sub' }, 'Catálogo global. Os aliases são os nomes de classe que o detector pode emitir; vale sem diferenciar maiúsculas e acentos. O catálogo vai ao I9 (itens, aliases e a exigência de cada zona).'))),
     ...(admin ? [h('section', { class: 'painel' },
       h('h2', null, 'Novo EPI'),
       h('div', { class: 'grade-campos' },

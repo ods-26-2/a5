@@ -1,108 +1,176 @@
-# Contratos assumidos para os mocks (a validar com os outros squads)
+# Contratos do A5 (arquitetura 6c)
 
-Estes payloads sao a MELHOR HIPOTESE do squad VER-3 para o que I9, S2, S3 e S4 vao
-publicar, baseada no que esta descrito no documento de arquitetura. Quando B1
-publicar os schemas oficiais, atualizar aqui e nos `integrations/*.py`.
+Os formatos abaixo seguem o documento `ods-6cfinal` (secoes 3, 6, 7 e 8). Onde o 6c nao
+define algo, o A5 usa um MOCK e a lacuna esta marcada. Modelos em
+`src/a5/integrations/contracts/` (`envelope.py`, `ods.py`).
 
-## I9 -> A5 (estado por item)
+**Envelope** (secao 3): `message_type`, `message_id`, `schema`, `schema_version`, `producer`,
+`published_at` + `target`, `correlation_id`, `captured_at`, `source_id`, `session_id`,
+`sequence`, `artifact_version` conforme o perfil. Comando: `target` explicito, reply
+obrigatoria, idempotente por `message_id`. Reply: `status` OK/ERROR e `error{code,message}`.
 
-```json
-{
-  "pessoa_id": "string",
-  "zona_id": "string",
-  "epi": "string",
-  "estado": "correto | incorreto | ausente",
-  "confianca": 0.0
-}
-```
+## Mapa das relacoes do A5 (6c de 21/10/2026 + complemento de 31/10/2026)
 
-## Zonas (cadastro interno do A5)
+O A5 envia **direto a cada destino** o artefato que e dele (nao passa mais pelo I1). Recebe so do S3
+(alertas e historico), do S4 (clipes) e do P6 (cameras e quadro). **I1, I9 e S2 nao enviam nada ao A5.**
 
-A zona e cadastrada no A5 (`/zonas`): `id`, `nome`, `descricao`, `camera_id`, `poligono`
-(normalizado [0,1]) e `espaco_coordenadas`. A politica referencia a zona pelo `id` e guarda
-um retrato dela em cada versao. Alterar o poligono/nome de uma zona com politica cria uma
-nova versao da politica e reenvia o documento ao S2. Quando o S1 publicar o contrato de
-zonas/cameras, este cadastro passa a ser alimentado por la (ver "Pontos a validar").
+| Relacao | Mensagem / artefato | Estado no A5 |
+|---|---|---|
+| A5 -> S1 | artefato ZONES (um por camera), `ods.artifact.published`. **METERS** com `space_id` quando o I3 tem a homografia da camera; senao PIXELS | mock (`s1_client.py`) |
+| I3 -> A5 | CALIBRATION (`homography_px_to_m` 3x3, `space_id`) usada so para converter o poligono da zona | mock (`i3_client.py`, fixture `i3_calibracoes.json`) |
+| A5 -> S2 | `ods.s2.rules.command` + artefato RULES: regras **temporais** (tolerancia e debounce por EPI/zona) | mock (`s2_client.py`) |
+| S2 -> S3 | `ods.s2.event` consolidado (CONFIRMED/UNCERTAIN). Nao passa pelo A5; ha `POST /integracoes/simular/evento-s2` (so dev) | mock (`s3_client.receber_evento`) |
+| A5 -> I9 | artefato PPE_CATALOG (itens e exigencia por zona), `ods.artifact.published` | mock (`i9_client.py`) |
+| A5 -> S3 | artefato ROUTING: **A5 define a severidade** de cada (tipo de evento, status) | mock (`s3_client.publicar_routing`) |
+| S3 (interno) | **calculo da severidade**: aplica o ROUTING publicado ao evento do S2 e emite `ods.s3.alert` | mock simples (aplica a rota) |
+| A5 -> S3 | `ods.s3.alert_action.command` (ACKNOWLEDGE/MUTE/CLOSE) | mock com maquina de estados |
+| S3 -> A5 | `ods.s3.alert` | mock (fixture 6c + extensao `context`, ver abaixo) |
+| A5 -> S3 | `ods.s3.alerts.query` -> reply com `alerts` | mock: **e daqui que vem o historico** |
+| S4 -> A5 | `ods.s4.clip` | mock; `media_uri` s4:// convertida em URL de demo |
+| P6 -> A5 | cameras e quadro | mock (6c nao tem quadro parado) |
 
-## A5 -> S2 (politica de violacao da zona)
+O A5 **nao tem mais** cliente de I1, nem recebe nada de I9/S2. O historico de alertas **nao e guardado no A5**:
+vem do S3. Tudo que o A5 e dono (usuarios, EPIs, zonas, politicas, turnos, o que ja foi enviado) fica no banco.
 
-Uma politica por zona, com **todos** os equipamentos exigidos nela. Cada alteracao
-gera `version + 1` (as anteriores ficam so como historico; vale a ultima).
-`class_aliases` leva, para cada equipamento exigido, os nomes de classe que o
-detector pode emitir (comparacao sem distincao de caixa/acentos). A zona declara o
-`coordinate_space` (V6/S1); o editor B6 exporta coordenadas normalizadas do quadro.
+## Barramento
 
-```json
-{
-  "policy_id": "obra-civil-sp",
-  "version": 1,
-  "person_class": "pessoa",
-  "zone": {
-    "id": "zona-producao-1",
-    "name": "Producao 1",
-    "coordinate_space": "image_normalized",
-    "polygon": [{"x": 0.1, "y": 0.1}, {"x": 0.8, "y": 0.1}, {"x": 0.5, "y": 0.9}]
-  },
-  "required_equipment": [
-    {"epi": "capacete", "tolerance_seconds": 10, "min_confidence": 0.6},
-    {"epi": "luvas", "tolerance_seconds": 5, "min_confidence": 0.8}
-  ],
-  "class_aliases": {
-    "capacete": ["capacete", "helmet", "hard hat"],
-    "luvas": ["luva", "luvas", "glove", "gloves"]
-  }
-}
-```
+Ver [`kafka.md`](kafka.md): clientes reais pelo Kafka do B2 (`A5_BUS=kafka`), divergencias entre o guia e o 6c e o que falta verificar.
 
-## S3 -> A5 (alerta qualificado)
+## P6 -> A5 (cameras e quadro) — MOCK
 
-```json
-{
-  "alerta_id": "string",
-  "zona_id": "string",
-  "pessoa_id": "string",
-  "epi": "string",
-  "severidade": "baixa | media | alta | critica",
-  "criado_em": "ISO-8601",
-  "deteccoes": [{"label": "string", "x": 0.0, "y": 0.0, "width": 0.0, "height": 0.0}]
-}
-```
+O A5 precisa do P6 para (1) listar as cameras e (2) obter um quadro de cada uma, que serve
+de fundo ao desenhar a zona. O 6c so tem `ods.p6.recordings.query` (fontes em `sources`) e
+streaming; **nao existe chamada que devolva um quadro parado**. Por isso `P6ClientMock`
+(`integrations/p6_client.py`) devolve 10 cameras fixas e um quadro SVG simulado. Pergunta
+aberta ao TRA-2.
 
-`deteccoes` e opcional: caixas normalizadas [0,1] que o front desenha sobre o clipe
-(player B6). Vem nos dados do evento, nao do S4.
+API do A5 sobre ele: `GET /cameras?somente_livres=true` e `GET /cameras/{id}/frame`.
 
-## A5 -> S3 (comandos)
+## Zonas e banco de dados (cadastro do A5)
 
-- `POST /alertas/{id}/ack` — reconhecimento (RF5)
-- `POST /alertas/{id}/mute` — silenciamento temporario
-- Desligamento manual completo (RF6) e decisao e registro **exclusivos do A5**,
-  nao um comando enviado a S3 (mas pode evoluir para notificar S3 tambem).
+A zona e cadastrada no A5 (`/zonas`): `id`, `nome`, `descricao`, `camera_id` (obrigatoria,
+**uma zona por camera**, imutavel), `poligono` normalizado [0,1] relativo ao quadro da
+camera (**vazio = quadro inteiro**) e turnos. Enquanto a zona esta ativa a camera some da
+lista de cameras livres; desativar ou apagar a zona libera a camera. A politica exige a zona
+ja cadastrada e guarda um retrato dela (com camera e resolucao) em cada versao. Alterar
+poligono/nome da zona gera nova versao da politica e republica ZONES (S1), RULES (S2) e PPE_CATALOG (I9).
+Tudo isso fica no banco (`A5_DATABASE_URL`, padrao SQLite `a5.db`): usuarios, sessoes, EPIs, entradas de catalogo, zonas,
+politicas (todas as versoes), turnos e o ultimo artefato enviado a cada destino.
 
-## S4 -> A5 (evidencia)
+## A5 -> S1, S2, I9, S3 (artefatos publicados)
 
-```json
-{
-  "alerta_id": "string",
-  "tipo": "imagem | clipe",
-  "url_referencia": "string",
-  "inicio_seg": 0.0,
-  "fim_seg": 0.0,
-  "pontos_de_interesse": [0.0]
-}
-```
+Quem monta e envia: `modules/publicacao/service.py` (`PublicacaoService.sincronizar()`). Roda ao salvar politica,
+criar/alterar/desativar zona, criar/alterar EPI e na partida do backend. **So envia o que mudou** desde o ultimo
+envio bem-sucedido (guardado na tabela `artefatos_publicados`), entao reiniciar nao reenvia nada e uma falha e
+tentada de novo na proxima chamada (ou em `POST /integracoes/sincronizar`). O que cada destino recebeu, com
+descritor e conteudo, esta em `GET /integracoes/artefatos` (e na tela de Politicas).
 
-Descritor de clipe do V6/S4: inicio, fim e pontos de interesse (instantes em segundos).
-O S4 so recupera a midia; quem desenha caixas e rotulos e o player do B6.
+Cada artefato leva o descritor de `ods.artifact.published`: `artifact_id`, `artifact_version` (`<id>-<n>`),
+`kind`, `owner` = A5, `uri` (`registry://a5/<id>/<n>`, **fabricada: nao existe registro**), `hash_sha256`,
+`valid_from`, `schema_version`.
+
+**ZONES -> S1** (um artefato por camera, `artifact_id` = `zones-a5-<camera>`, `coordinates` PIXELS, `source_ids` com
+exatamente uma camera): `zones[]` com `zone_id`, `name`, `polygon` em pixels do quadro bruto (zona sem area desenhada
+vai como os 4 cantos do quadro), `enter_hysteresis_ms`, `exit_hysteresis_ms` (assumidos 500 e 1500, em
+`A5_ZONA_HISTERESE_*`). Camera que ficou sem zona ativa recebe `zones: []`.
+
+**RULES -> S2** (`ods.s2.rules.command`, `artifact_id` = `rules-a5`): o comando **substitui o conjunto inteiro**, entao
+vao sempre as regras de todas as zonas ativas. Uma regra por EPI exigido:
+`{"rule_id": "a5-<zona>-<epi>", "event_type": "PPE_NON_COMPLIANT", "zone_id", "equipment_item", "min_duration_ms"
+(= tolerancia da politica), "debounce_ms"}` (debounce assumido 2000, `A5_DEBOUNCE_MS`).
+
+**PPE_CATALOG -> I9** (`artifact_id` = `ppe-a5`): `items[]` = todos os EPIs ativos do catalogo
+(`equipment_item`, `name`, `class_aliases`) e `required[]` = por zona, os EPIs exigidos.
+
+**ROUTING -> S3** (`artifact_id` = `routing-a5`): ver abaixo.
+
+### Onde o A5 se afasta do 6c (a combinar)
+
+| Campo | 6c | O que o A5 faz |
+|---|---|---|
+| `rules[].min_confidence`, `uncertain_below` | obrigatorios | **envia o padrao do A5** (0,70 e 0,85, do exemplo do 6c; `A5_REGRA_MIN_CONFIDENCE`/`A5_REGRA_UNCERTAIN_BELOW`); a politica continua definindo so a tolerancia. Valores a calibrar com dados reais |
+| `rules[].class` | opcional | nao envia (saiu a classe de pessoa) |
+| `PPE_CATALOG.items[].body_part` | aparece no exemplo (orienta a regra relacional do I9) | **nao envia**, por decisao do VER-3 (saiu a parte do corpo); confirmar com o I9 que dispensa |
+| `PPE_CATALOG.items[].class_aliases` | nao existe | **extra**: nomes de classe que o detector pode emitir; pedir ao I9 se quer |
+| ZONES `enter/exit_hysteresis_ms` | obrigatorios | valores padrao do A5 (500/1500), a confirmar |
+| `uri` do registro | registro de artefatos | nao existe; fabricada |
+
+## S3 -> A5 (`ods.s3.alert`)
+
+`alert_id`, `event_id` (opcional), `title`, `message`, `severity` HIGH/MEDIUM/LOW, `recipients`
+(`user:`/`group:`/`role:`), `channels` (SOUND/SCREEN/PUSH), `clip_id`, `state`
+CREATED/ACKNOWLEDGED/MUTED/CLOSED, `created_at`, `acknowledged_by/at`, `muted_until`,
+`closed_by/at`. **Nao traz** zona, pessoa, EPI, caixas nem duracao, e agora nao ha S2/I9 para completar. Esses dados sobem pela cadeia (I1 -> I9 -> S2) e o **S3 apenas os repassa** no alerta; o A5 nao os calcula. O 6c ainda nao define o campo: o A5 assume `context` (`zone_id`, `entity_id`, `equipment_item`, `duration_ms`, `boxes` normalizadas [0,1]) e mocka no fixture (`ContextoAlerta`).
+Mapeamento de tela: HIGH=alta, MEDIUM=media, LOW=baixa (nao existe "critica").
+
+## A5 -> S3 (`ods.s3.alert_action.command`)
+
+`alert_id`, `action` (ACKNOWLEDGE | MUTE | CLOSE), `actor` (`user:<id>`), `mute_until` (obrigatorio
+em MUTE; padrao `A5_SILENCIO_PADRAO_MINUTOS`=15), `reason`. Reply `{status, alert_id, state}` ou
+erro `ALERT_NOT_FOUND` / `INVALID_TRANSITION` (a API do A5 responde 404 / 409).
+- Reconhecer = ACKNOWLEDGE; Silenciar = MUTE; **Desligar alarme = CLOSE** (o 6c nao tem outro
+  comando). O A5 nao registra a acao: o S3 grava `acknowledged_by/at` e `closed_by/at` e o historico le de la.
+  O 6c nao devolve quem silenciou nem o motivo do CLOSE (so `muted_until`): pedir ao S3 se for necessario.
+
+## A5 -> S3 (`ods.s3.alerts.query`) — historico de alertas
+
+Query `{from_at, to_at, state, severity, limit<=500}`; reply `{status, alerts[<payload de ods.s3.alert>], next_from_at}`.
+O A5 usa periodo, estado e severidade no S3 e filtra **zona** e **usuario** localmente (zona vem do `context` do alerta;
+usuario = quem reconheceu ou encerrou). Relatorio por zona e CSV saem desse mesmo resultado. Mock:
+`S3ClientMock.consultar_alertas` sobre o fixture (7 alertas, em todos os estados). Paginacao (`next_from_at`) ainda nao usada.
+
+## S3 <-> A5 (contrato do S3 de 30/10/2026, commit f8ee037)
+
+Documento `CONTRATOS_S3_PARA_APLICACOES.pdf` do S3. O que mudou no A5 por causa dele:
+
+| Assunto | Contrato do S3 | No A5 |
+|---|---|---|
+| ROUTING | **uma rota por `event_type`**; arquivo JSON por build, versao em `artifact_version` | uma rota so (`min_status` CONFIRMED, ou UNCERTAIN se "incluir duvida"); `GET /integracoes/s3/routing` baixa o arquivo, versao no cabecalho `X-Artifact-Version` |
+| Permissoes | A5 entrega arquivo `members` + `actions` (ACKNOWLEDGE/MUTE/CLOSE); sem arquivo qualquer `user:` age | `GET /integracoes/s3/permissoes` gera o arquivo dos usuarios ativos por papel |
+| ACK | so em CREATED | mock do S3 alinhado (antes aceitava em MUTED) |
+| Erros | ALERT_NOT_FOUND, INVALID_TRANSITION, UNAUTHORIZED_ACTOR, INVALID_PAYLOAD, INVALID_MESSAGE | API: 404 / 409 / 403 / 422 |
+| Historico | `from_at` inclusivo, `to_at` exclusivo, ordem created_at+alert_id, `limit` 1..500, `next_from_at` | mock e cliente seguem a paginacao; a tela ordena do mais novo ao mais antigo |
+| Campos do alerta | sem zona, pessoa, EPI, duracao nem caixas | **A5 le zona, EPI e duracao do texto da mensagem** (que ele proprio define no ROUTING); pessoa e caixas ficam vazias. Provisorio |
+| Som e push | S3 so publica `channels`; **o backend do A5 toca o som e manda o push**, para em ACK/MUTE/CLOSE e volta quando `muted_until` passa | tela Supervisao: botao "Ativar som e notificacoes" (bipe + Notification do navegador), so para destinatarios; volta ao fim do silencio |
+| MUTE vencido | alerta continua MUTED (S3 sem temporizador) | a tela usa `silenciado_ate` para voltar a avisar |
+| Desligar | e CLOSE | ja era |
+| Idempotencia | mesmo `message_id` = mesma resposta | comandos do A5 ja levam `message_id` UUID |
+
+### Severidade (ROUTING)
+
+O A5 **define** severidade, destinatarios e canais (tela *Severidade*, `GET/PUT /severidade`; cada salvamento republica
+o ROUTING). O S3 **calcula** cada alerta aplicando a rota ao `ods.s2.event`. Como o S3 aceita uma rota por tipo de evento,
+**nao ha severidade diferente para "duvida"**: ou a duvida nao gera alerta, ou gera com a mesma severidade.
+Padrao em `modules/politica_violacao/routing.py` (HIGH, supervisor e operador, som/tela/push, so confirmado).
+
+## A5 -> S1 (ZONES e homografia)
+
+O poligono e desenhado normalizado [0,1]; o A5 converte para pixels do quadro da calibracao e, com a
+`homography_px_to_m` do I3, para metros. ZONES sai com `coordinates: METERS` e `space_id` da calibracao.
+Camera sem calibracao (ou `A5_ZONAS_COORDENADAS=PIXELS`) vai em PIXELS, como antes. Um artefato por camera
+(`source_ids` com uma camera so), com dedupe por hash.
+O registro de artefatos nao existe: `uri` e fabricada.
+
+## S4 -> A5 (`ods.s4.clip`)
+
+`clip_id`, `event_id`, `media_type` CLIP/SNAPSHOT, `media_uri`, `start_at`, `end_at`,
+`points_of_interest[{at,label}]`, `hash_sha256`, `expires_at`. O S4 grava sozinho todo
+`ods.s2.event` CONFIRMED/UNCERTAIN em STARTED; o alerta aponta o clipe por `clip_id`. O S4 so
+entrega a midia; as caixas sao desenhadas pelo player do B6.
 
 ## Pontos a validar com outros squads
 
-- **S1/S2 (zona):** o V6 pede `coordinate_space` em toda zona e cita os modos *pixels* e
-  *mundo*. O B6 exporta coordenadas **normalizadas** [0,1] do quadro. Validar se o S1 aceita
-  esse espaco ou se o A5 deve converter para pixels (precisa da resolucao da camera).
-- **S1 (camera):** `camera_id` da zona e um texto livre por enquanto; confirmar o identificador real.
-- **S3 (`deteccoes`):** confirmar se o evento qualificado carrega as caixas.
+- **Contrato do S3 de 30/10:** (a) o alerta nao traz zona/EPI/duracao: o S3 pode repassar os campos do evento, ou o A5 consome `ods.s2.event`?; (b) como o arquivo ROUTING informa a versao (o exemplo so tem `routes`); (c) `recipients` com `role:operador`/`role:administrador` precisam bater com o arquivo de permissoes; (d) pessoa e caixas (RF do overlay) ficam sem fonte; (e) o `clip_id` chega depois, por republicacao.
+- **Complemento 31/10 (severidade e homografia):** (a) o 6c nao lista o A5 como consumidor de CALIBRATION: confirmar com I3/B5, ou mandar PIXELS e deixar o S1 projetar (`A5_ZONAS_COORDENADAS=PIXELS`);
+  (b) ZONES por camera ou por `space_id`?; (c) o ROUTING casa so por `event_type`+`min_status`, entao a severidade nao varia por EPI/zona (precisaria de `equipment_item`);
+  (d) a regra real de calculo do S3 e desconhecida (o mock so aplica a rota); (e) `ods.s2.event` e S2->S3, o A5 so simula em dev.
 
-## Envelope B1 (assumido)
-
-Ver `src/a5/integrations/contracts/envelope.py`. Campos: origem, tempo_captura,
-sessao, sequencia, confianca, versao_artefato, versao_schema.
+- **TRA-2 (P6):** existe forma de obter um quadro parado por camera? Quem fornece a lista de cameras?
+- **VER-6 (S1, S2):** S2 aceita regra sem `min_confidence`/`uncertain_below` (usa padrao dele)? S1 precisa de histerese
+  por zona ou aceita o padrao? S1 aceita `zones: []` para aposentar uma camera?
+- **VER-3 (I9):** quer `class_aliases` no catalogo? Dispensa `body_part`?
+- **S3 (historico):** o alerta pode devolver quem silenciou e o motivo do CLOSE? Qual a paginacao de `alerts.query`?
+- **Geometria da zona:** o A5 cadastra a zona; confirmar com os squads quem e dono do poligono.
+- **S3 (repasse no alerta):** definir nome e formato do campo com zona, pessoa, EPI, duracao e caixas que o S3 repassa (hoje: `context` assumido).
+- **Caixas e instante do clipe:** de onde vem o bbox e como ele se liga ao instante do clipe do S4.
+- **`media_uri` do S4:** como o front reproduz (hoje: URL de demonstracao).

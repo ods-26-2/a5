@@ -1,9 +1,10 @@
 import { OverlayPlayer } from '../../vendor/b6/b6-overlay-player/b6_overlay_player';
 import { resolverEpi, timelineDaOcorrencia, urlDoVideo } from '../adapters/b6';
 import { api, ApiError } from '../api';
+import { chaveDeNotificacao, devemNotificar, devemTocarSom } from '../avisos';
 import { podeDesligar, sessao } from '../session';
-import type { Alerta, EPI, EstadoItem, Ocorrencia, Politica, Severidade } from '../types';
-import { append, dataHora, h, limpar, pct, toast } from '../ui';
+import type { Alerta, EPI, Ocorrencia, Politica, Severidade } from '../types';
+import { append, dataHora, h, limpar, toast } from '../ui';
 
 const DEMO_VIDEO =
   (import.meta.env.VITE_DEMO_VIDEO as string | undefined) ?? 'https://www.w3schools.com/html/mov_bbb.mp4';
@@ -16,11 +17,55 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   let alertas = new Map<string, Alerta>();
   let politicas: Politica[] = [];
   let epis: EPI[] = [];
-  let estado: EstadoItem[] = [];
   let selecionada: string | null = null;
   let desligando = false;
   const zonasConhecidas = new Set<string>();
   let seq = 0; // só a busca mais recente atualiza a tela (poll, filtro e ações se cruzam)
+
+  // Som e push (o S3 so publica os canais; quem toca e o A5). Precisam de um clique do usuario para liberar o navegador.
+  let avisosAtivos = false;
+  let audio: AudioContext | null = null;
+  let timerSom: ReturnType<typeof setInterval> | null = null;
+  const jaNotificados = new Set<string>();
+  const botaoAvisos = h('button', { class: 'btn pequeno', title: 'Liga o som e as notificações dos alertas em que você é destinatário', onclick: () => void alternarAvisos() }, 'Ativar som e notificações');
+
+  async function alternarAvisos() {
+    avisosAtivos = !avisosAtivos;
+    if (avisosAtivos) {
+      audio ??= new AudioContext();
+      await audio.resume();
+      if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission();
+    }
+    botaoAvisos.textContent = avisosAtivos ? 'Desativar som e notificações' : 'Ativar som e notificações';
+    atualizarAvisos();
+  }
+
+  function bipe() {
+    if (!audio) return;
+    const osc = audio.createOscillator();
+    const ganho = audio.createGain();
+    osc.frequency.value = 880;
+    ganho.gain.value = 0.15;
+    osc.connect(ganho).connect(audio.destination);
+    osc.start();
+    osc.stop(audio.currentTime + 0.25);
+  }
+
+  /** Roda a cada busca: liga/desliga o bipe e dispara push uma vez por alerta que passou a exigir atencao. */
+  function atualizarAvisos() {
+    const u = sessao();
+    const lista = [...alertas.values()];
+    const tocar = avisosAtivos && devemTocarSom(lista, u).length > 0;
+    if (tocar && !timerSom) { bipe(); timerSom = setInterval(bipe, 2000); }
+    if (!tocar && timerSom) { clearInterval(timerSom); timerSom = null; }
+    if (!avisosAtivos || !('Notification' in window) || Notification.permission !== 'granted') return;
+    for (const a of devemNotificar(lista, u)) {
+      const chave = chaveDeNotificacao(a);
+      if (jaNotificados.has(chave)) continue;
+      jaNotificados.add(chave);
+      new Notification(`A5 · ${a.severidade.toUpperCase()}`, { body: `${a.epi} em ${a.zona_id}`, tag: a.alerta_id });
+    }
+  }
 
   const seletorZona = h('select', { onchange: () => { zona = seletorZona.value; void carregar(); } });
   const lista = h('div', { class: 'lista', role: 'list' });
@@ -30,7 +75,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   root.append(
     h('header', { class: 'pagina-topo' },
       h('div', null, h('h1', null, 'Supervisão'), h('p', { class: 'sub' }, 'Violações de EPI em tempo quase real, com evidência.')),
-      h('label', { class: 'campo inline' }, 'Zona', seletorZona),
+      h('div', { class: 'linha' }, botaoAvisos, h('label', { class: 'campo inline' }, 'Zona', seletorZona)),
     ),
     h('div', { class: 'duas-colunas' }, h('aside', { class: 'painel coluna-lista' }, lista), painel),
   );
@@ -62,6 +107,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       oc.forEach((o) => zonasConhecidas.add(o.zona_id));
       po.forEach((p) => zonasConhecidas.add(p.zona.id));
       opcoesDeZona();
+      atualizarAvisos();
       renderLista();
       if (selecionada && !ocorrencias.some((o) => o.alerta_id === selecionada)) selecionada = null;
       if (selecionada) renderInfo();
@@ -90,7 +136,8 @@ export function paginaSupervisao(root: HTMLElement): () => void {
           h('div', { class: 'meta mono' }, `${o.pessoa_id} · ${o.zona_id}`),
           h('div', { class: 'chips' },
             a?.reconhecido && h('span', { class: 'chip ok' }, 'reconhecido'),
-            a?.silenciado && h('span', { class: 'chip mudo' }, 'silenciado'),
+            a?.silenciado && h('span', { class: 'chip mudo' }, a.silenciado_ate ? `silenciado até ${new Date(a.silenciado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'silenciado'),
+            (o.evento_encerrado || a?.evento_encerrado) && h('span', { class: 'chip', title: 'O evento acabou no S2, mas o alerta só fecha com o desligamento.' }, 'condição encerrada'),
           ),
         ),
       );
@@ -106,7 +153,6 @@ export function paginaSupervisao(root: HTMLElement): () => void {
     selecionada = id;
     desligando = false;
     const o = ocorrencias.find((x) => x.alerta_id === id)!;
-    estado = [];
     renderLista();
     limpar(painel);
 
@@ -122,10 +168,6 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       player.loadMetadataTimeline(timelineDaOcorrencia(o));
     }
     renderInfo();
-    try {
-      estado = (await api.estadoDaZona(o.zona_id)).filter((e) => e.pessoa_id === o.pessoa_id);
-      if (selecionada === id) renderInfo();
-    } catch { /* o estado e complementar; segue sem ele */ }
   }
 
   function renderInfo() {
@@ -151,20 +193,9 @@ export function paginaSupervisao(root: HTMLElement): () => void {
             ))
         : h('p', { class: 'meta' }, 'Esta zona ainda não tem política. ', h('a', { href: '#/politicas' }, 'Definir')),
 
-      estado.length > 0 && h('div', null,
-        h('h3', null, `Estado de ${o.pessoa_id} (I9)`),
-        h('table', { class: 'tabela' },
-          h('tbody', null, ...estado.map((e) =>
-            h('tr', null,
-              h('td', null, e.epi),
-              h('td', null, h('span', { class: `chip est-${e.estado}` }, e.estado)),
-              h('td', { class: 'mono' }, pct(e.confianca)),
-              h('td', null, e.classificacao === 'incerta' && h('span', { class: 'chip duvida', title: 'Confiança intermediária: o sistema não age sozinho, confirme visualmente.' }, 'dúvida')))))),
-      ),
-
       h('div', { class: 'acoes' },
         h('button', { class: 'btn', disabled: !!a?.reconhecido, onclick: () => void agir('ack', o.alerta_id) }, 'Reconhecer'),
-        h('button', { class: 'btn', disabled: !!a?.silenciado, onclick: () => void agir('mute', o.alerta_id) }, 'Silenciar'),
+        h('button', { class: 'btn', disabled: !!a?.silenciado, title: 'Silencia por 15 min (mute_until)', onclick: () => void agir('mute', o.alerta_id) }, 'Silenciar'),
         h('button', {
           class: 'btn perigo',
           disabled: !podeDesligar(u.papel),
@@ -198,7 +229,11 @@ export function paginaSupervisao(root: HTMLElement): () => void {
 
   void carregar();
   const timer = setInterval(() => void carregar(), POLL_MS);
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+    if (timerSom) clearInterval(timerSom);
+    void audio?.close();
+  };
 }
 
 function badge(sev: Severidade) {

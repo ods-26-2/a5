@@ -52,7 +52,11 @@ class CatalogoEPIService:
     def criar_epi(self, novo: NovoEPI) -> EPI:
         if self._repo.buscar_epi(novo.id):
             raise ValueError(f"O EPI '{novo.id}' ja existe.")
-        epi = EPI(id=novo.id, nome=novo.nome.strip(), aliases=self._limpar_aliases(novo.aliases))
+        epi = EPI(
+            id=novo.id,
+            nome=novo.nome.strip(),
+            aliases=self._limpar_aliases(novo.aliases),
+        )
         self._checar_conflito(epi)
         return self._repo.salvar_epi(epi)
 
@@ -99,6 +103,9 @@ class CatalogoEPIService:
             if chave in {normalizar_nome(n) for n in nomes}:
                 return epi.id
         return None
+
+    def obter_epi(self, epi_id: str) -> EPI | None:
+        return self._repo.buscar_epi(epi_id)
 
     def aliases_do_epi(self, epi_id: str) -> list[str]:
         epi = self._repo.buscar_epi(epi_id)

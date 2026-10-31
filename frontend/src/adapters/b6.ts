@@ -4,7 +4,7 @@
  */
 import type { FrameIntervalMetadata } from '../../vendor/b6/b6-overlay-player/b6_overlay_player';
 import type { ZonePayload } from '../../vendor/b6/b6-zone-editor/b6_zone_editor';
-import type { EPI, Ocorrencia, Ponto, Severidade } from '../types';
+import type { Camera, EPI, Ocorrencia, Ponto, Severidade } from '../types';
 
 export const COR_SEVERIDADE: Record<Severidade, string> = {
   baixa: '#7dd3fc',
@@ -43,7 +43,7 @@ export function urlDoVideo(url: string | null, demo: string): { src: string | nu
 export function poligonoUnico(zonas: ZonePayload[]): Ponto[] | null {
   if (zonas.length === 0) return null;
   if (zonas.length > 1) {
-    throw new Error(`Desenhe apenas uma zona por política (há ${zonas.length} no editor).`);
+    throw new Error(`Há ${zonas.length} áreas no editor e a zona só pode ter uma: apague as outras (botão direito sobre a área) ou use "Limpar desenho".`);
   }
   return zonas[0].points.map(({ x, y }) => ({ x, y }));
 }
@@ -62,13 +62,61 @@ export function pontosSvg(poligono: Ponto[]): string {
   return poligono.map((p) => `${(p.x * 100).toFixed(2)},${(p.y * 100).toFixed(2)}`).join(' ');
 }
 
+/** Camera (P6) -> proporcao do quadro, para o editor ter o mesmo formato da imagem de fundo. */
+export function aspectoDaCamera(c: Pick<Camera, 'largura' | 'altura'> | null | undefined): string {
+  return c && c.largura > 0 && c.altura > 0 ? `${c.largura} / ${c.altura}` : '16 / 9';
+}
+
+/** Texto das opcoes de camera: "Galpão principal (cam-galpao) · 1920x1080". */
+export function rotuloDaCamera(c: Camera): string {
+  return `${c.nome} (${c.id}) · ${c.largura}x${c.altura}${c.coordenadas_s1 === 'METERS' ? ' · calibrada' : ''}`;
+}
+
+/** Contorno do quadro inteiro, usado como previa quando a zona nao tem area desenhada. */
+export const QUADRO_INTEIRO: Ponto[] = [
+  { x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 },
+];
+
 /**
- * Workaround para o ZoneEditor (B6.2): o handler de `mousedown` nao filtra o botao,
- * entao o clique direito (que so deveria fechar o poligono) antes adiciona um ponto.
- * Um listener em captura no contentor descarta tudo que nao for botao esquerdo, sem
- * mexer no codigo do B6. `contextmenu` continua chegando ao editor normalmente.
- * Remover quando o B6 corrigir (checar `e.button === 0` em onMouseDown).
+ * O ZoneEditor do B6 nao tem API publica para fechar a area em desenho, saber quantos pontos
+ * ja foram marcados nem carregar uma area salva. O gesto nativo para fechar (botao direito
+ * num espaco vazio) e pouco descoberto, e nao ha atalho para quem usa trackpad. Estes helpers
+ * usam os campos internos do editor; ficam todos aqui para, se o B6 mudar, so este arquivo
+ * precisar de ajuste (e `b6.test.ts` avisa). O ideal e o B6 expor isso: ver docs/contratos.md.
  */
-export function ignorarCliqueNaoPrimario(host: HTMLElement): void {
-  host.addEventListener('mousedown', (e) => { if (e.button !== 0) e.stopPropagation(); }, true);
+interface EditorInterno {
+  currentZone: Ponto[];
+  completedZones: Ponto[][];
+  isDrawingMode: boolean;
+  closeCurrentZone(): void;
+  render(): void;
+  stopDrawingMode(): void;
+}
+const interno = (e: unknown) => e as EditorInterno;
+
+export interface EstadoDoDesenho { emDesenho: number; fechadas: number; desenhando: boolean }
+
+export function estadoDoDesenho(editor: unknown): EstadoDoDesenho {
+  const e = interno(editor);
+  return { emDesenho: e.currentZone.length, fechadas: e.completedZones.length, desenhando: e.isDrawingMode };
+}
+
+/** Fecha a area em desenho (minimo 3 pontos) e sai do modo de desenho, para um clique a mais nao comecar outra area. */
+export function fecharArea(editor: unknown): { ok: boolean; motivo?: string } {
+  const e = interno(editor);
+  if (e.currentZone.length === 0) return { ok: e.completedZones.length > 0, motivo: e.completedZones.length ? undefined : 'Marque os pontos da área antes de fechar.' };
+  if (e.currentZone.length < 3) return { ok: false, motivo: `Faltam pontos: a área precisa de pelo menos 3 (há ${e.currentZone.length}).` };
+  const antes = e.completedZones.length;
+  e.closeCurrentZone(); // o editor recusa (com aviso) se as arestas se cruzarem
+  if (e.completedZones.length === antes) return { ok: false, motivo: 'As linhas da área se cruzam: ajuste os pontos.' };
+  e.stopDrawingMode();
+  return { ok: true };
+}
+
+/** Coloca uma area ja salva no editor, para ser ajustada (arrastar pontos, inserir vertice) em vez de redesenhada. */
+export function carregarArea(editor: unknown, pontos: Ponto[]): void {
+  const e = interno(editor);
+  e.completedZones = pontos.length >= 3 ? [pontos.map((p) => ({ x: p.x, y: p.y }))] : [];
+  e.currentZone = [];
+  e.render();
 }

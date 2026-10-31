@@ -10,7 +10,7 @@ estrutura é assim, e como rodar, testar e evoluir o projeto a partir daqui.
 ## 1. O que foi feito e por quê
 
 O objetivo desta primeira entrega foi deixar a **estrutura do backend pronta e
-funcional**, mesmo sem nenhum dos outros componentes (I9, S2, S3, S4) existirem
+funcional**, mesmo sem nenhum dos outros componentes (S1, S2, I9, S3, S4, P6) existirem
 de verdade ainda. Para isso, três decisões guiaram tudo:
 
 1. **Os 4 módulos do A5 viram 4 pastas de verdade.** A "Modularização do A5" do
@@ -20,15 +20,15 @@ de verdade ainda. Para isso, três decisões guiaram tudo:
    Isso significa que o código reflete exatamente o que está documentado, e
    qualquer pessoa do squad consegue abrir o documento e o código lado a lado.
 
-2. **Tudo que vem de fora é uma interface, não uma chamada direta.** I9, S2, S3
+2. **Tudo que vem de fora é uma interface, não uma chamada direta.** P6, S1, S2, I9, S3
    e S4 são consumidos por contrato (por isso "integrations", não "clients
-   diretos"). Cada um tem uma classe abstrata (`I9Client`, `S2Client`, etc.) e,
+   diretos"). Cada um tem uma classe abstrata (`S3Client`, `S4Client`, `P6Client`, `S1Client`, `S2Client` e `I9Client`) e,
    hoje, só uma implementação: a mock. Quando o componente real existir, o
    squad correspondente publica o contrato, você escreve uma nova classe que
    implementa a mesma interface, e troca em um lugar só — nenhum módulo do A5
    precisa saber a diferença.
 
-3. **O front nunca fala com I9/S2/S3/S4 diretamente (RF8).** Todos os
+3. **O front nunca fala com P6/S1/S2/I9/S3/S4 diretamente (RF8).** Todos os
    endpoints em `src/a5/api/` só chamam `service`s dos módulos. Os `service`s é
    que decidem quando chamar uma integração mockada.
 
@@ -46,7 +46,7 @@ a5-epi-seguranca/
 ├── requirements.txt           ← dependências Python
 ├── .env.example                ← variáveis de ambiente (copiar para .env)
 ├── docs/
-│   └── contratos.md            ← payloads assumidos para I9/S2/S3/S4 (a validar depois)
+│   └── contratos.md            ← contratos do A5 (6c novo) (a validar depois)
 ├── src/a5/
 │   ├── main.py                  ← ponto de entrada (cria o app FastAPI)
 │   ├── config.py                ← lê o .env
@@ -55,12 +55,14 @@ a5-epi-seguranca/
 │   │   ├── catalogo_epi/
 │   │   ├── politica_violacao/
 │   │   ├── gestao_alertas/
-│   │   └── front_supervisao/
-│   ├── integrations/            ← clientes mockados de I9, S2, S3, S4
+│   │   ├── front_supervisao/
+│   │   ├── zonas/
+│   │   └── publicacao/          ← monta e envia ZONES, RULES, PPE_CATALOG, ROUTING
+│   ├── integrations/            ← clientes mockados de P6, S1, S2, I9, S3, S4
 │   │   └── contracts/            ← envelope B1 assumido
 │   ├── mocks/fixtures/          ← dados de exemplo (JSON) que os mocks devolvem
 │   ├── auth/                    ← perfis e permissões (RF9)
-│   └── db/                      ← onde entra um banco real, quando houver
+│   └── db/                      ← banco (SQLAlchemy): sessão, tabelas e dados iniciais
 ├── tests/
 │   ├── unit/                    ← um teste por módulo
 │   └── integration/              ← o fluxo completo, ponta a ponta
@@ -140,14 +142,12 @@ de Uso de EPI", clicando na interface.
        "nome": "Produção 1",
        "poligono": [{"x": 0.1, "y": 0.1}, {"x": 0.8, "y": 0.1}, {"x": 0.5, "y": 0.9}]
      },
-     "classe_pessoa": "pessoa",
      "equipamentos_obrigatorios": [
        "capacete",
        "colete",
-       { "epi_id": "luvas", "tempo_tolerancia_segundos": 5, "confianca_minima": 0.8 }
+       { "epi_id": "luvas", "tempo_tolerancia_segundos": 5 }
      ],
-     "tempo_tolerancia_segundos": 10,
-     "confianca_minima": 0.6
+     "tempo_tolerancia_segundos": 10
    }
    ```
    - **Uma política por zona, com todos os equipamentos dela.** Para mudar os EPIs, envie
@@ -155,51 +155,53 @@ de Uso de EPI", clicando na interface.
      (`GET /politica/zonas/{zona}`; histórico em `/versoes`; uma por zona em `GET /politica`).
    - Equipamentos aceitam o id, o nome ou qualquer **alias** do catálogo global
      (`GET /catalogo/epis`): `"HELMET"`, `"Capacete"` e `"capacete"` são o mesmo EPI.
-     Tolerância e confiança são opcionais por equipamento; sem elas vale o padrão da política.
+     A política define só a **tolerância** (opcional por equipamento; sem ela vale o padrão da política): a confiança da detecção não é decisão do A5.
    - O `poligono` é opcional e usa coordenadas normalizadas [0, 1] (o formato do editor B6).
    - O catálogo da zona (`GET /catalogo/zonas/{zona}`) passa a refletir os equipamentos da
      política. Com política definida, `POST`/`DELETE` no catálogo da zona respondem **409**:
      altere os EPIs salvando uma nova versão da política.
-   - Por baixo dos panos, o documento (`policy_id`, `version`, `person_class`, `zone`,
-     `required_equipment`, `class_aliases`) vai para o `S2ClientMock` — dá para conferir em
-     `src/a5/integrations/s2_client.py` que ele fica guardado em memória.
+   - Por baixo dos panos, cada versão publica o que mudou, **direto a cada destino** (mocks em
+     `src/a5/integrations/`): **ZONES → S1** (uma por câmera, em pixels), **RULES → S2** (o conjunto
+     inteiro de regras de todas as zonas) e **PPE_CATALOG → I9**. A zona precisa existir antes (uma zona
+     por câmera). O que foi enviado, com descritor e conteúdo, está em `GET /integracoes/artefatos`;
+     `POST /integracoes/sincronizar` reenvia o que mudou (útil depois de uma falha).
+   - **Severidade:** tela *Severidade* (ou `PUT /severidade`) define severidade, destinatários e canais (e se a dúvida também alerta); o ROUTING é republicado ao S3, que calcula o alerta. `POST /integracoes/simular/evento-s2` (dev) injeta um evento do S2 para ver o resultado.
+   - **Som e push:** na Supervisão, "Ativar som e notificações" liga o bipe e a notificação do navegador para os alertas em que seu papel é destinatário; para ao reconhecer/silenciar/encerrar.
+   - **Arquivos para o S3:** `GET /integracoes/s3/routing` e `GET /integracoes/s3/permissoes`.
+   - **Zonas:** câmera calibrada no I3 envia a zona em metros (homografia); sem calibração, em pixels.
 
-2. **Consultar o estado atual vindo do I9** (RF3)
-   `GET /alertas/zonas/zona-producao-1/estado`
-   Retorna os dados de `src/a5/mocks/fixtures/i9_estados.json` — edite esse
-   arquivo para simular outros cenários (mais pessoas, outros EPIs, outras
-   confianças).
-
-3. **Ver os alertas ativos vindos do S3** (RF4)
+2. **Ver os alertas ativos vindos do S3** (RF4)
    `GET /alertas?zona_id=zona-producao-1`
-   Vem de `src/a5/mocks/fixtures/s3_alertas.json`.
+   Vem de `src/a5/mocks/fixtures/s3_alertas.json` (formato `ods.s3.alert` do 6c + `context`, ver `docs/contratos.md`).
 
-4. **Ver a tela de supervisão, já com evidência do S4** (RF7)
+3. **Ver a tela de supervisão, já com evidência do S4** (RF7)
    `GET /supervisao/ocorrencias?zona_id=zona-producao-1`
    Junta o alerta do S3 com a evidência do S4 (mock) e monta a descrição —
    é exatamente o que o front vai consumir.
 
-5. **Reconhecer o alerta** (RF5)
+4. **Reconhecer o alerta** (RF5)
    `POST /alertas/{alerta_id}/ack`
    ```json
    { "usuario": "supervisor.joana" }
    ```
 
-6. **Tentar desligar como operador (deve falhar com 403)**
+5. **Tentar desligar como operador (deve falhar com 403)**
    `POST /alertas/{alerta_id}/desligar`
    ```json
    { "usuario": "operador.carlos", "papel": "operador" }
    ```
 
-7. **Desligar como supervisor (deve funcionar)** (RF6)
+6. **Desligar como supervisor (deve funcionar)** (RF6)
    `POST /alertas/{alerta_id}/desligar`
    ```json
    { "usuario": "supervisor.joana", "papel": "supervisor" }
    ```
 
-8. **Conferir no histórico** (RF11)
-   `GET /historico?usuario=supervisor.joana`
-   Filtros: `zona_id`, `usuario`, `tipo` (`ack`/`mute`/`desligamento`), `desde` e `ate` (ISO-8601).
+7. **Conferir no histórico** (RF11)
+   `GET /historico?usuario=supervisor&estado=CLOSED`
+   O histórico **vem do S3** (`ods.s3.alerts.query`, hoje mock): todos os alertas, em qualquer estado, com quem
+   reconheceu/encerrou. Filtros: `estado` (CREATED/ACKNOWLEDGED/MUTED/CLOSED), `severidade` (alta/media/baixa), `desde` e
+   `ate` (ISO-8601) vão ao S3; `zona_id` e `usuario` são filtrados no A5.
    O relatório (`GET /historico/relatorio/{zona}`) traz totais por severidade e por EPI e aceita `desde`/`ate`.
 
 ---
@@ -209,32 +211,27 @@ de Uso de EPI", clicando na interface.
 Cada arquivo em `src/a5/integrations/` segue o mesmo padrão:
 
 ```python
-class I9Client(ABC):
+class S3Client(ABC):
     @abstractmethod
-    def obter_estado_atual(self, zona_id: str) -> list[EstadoItemEPI]: ...
+    def listar_alertas(self) -> list[AlertaS3Payload]: ...
 
-class I9ClientMock(I9Client):
-    def obter_estado_atual(self, zona_id: str) -> list[EstadoItemEPI]:
+class S3ClientMock(S3Client):
+    def listar_alertas(self) -> list[AlertaS3Payload]:
         # lê de um arquivo JSON de exemplo
         ...
 
-def get_i9_client() -> I9Client:
-    return I9ClientMock()   # <- é só isso que muda no futuro
+def get_s3_client() -> S3Client:
+    return S3ClientMock()   # <- é só isso que muda no futuro
 ```
 
-Quando o I9 estiver publicando eventos de verdade (via B3/Pub-Sub, conforme o
-documento de arquitetura), o passo a passo é:
+Quando o S3 estiver publicando de verdade (via B3/Pub-Sub, conforme o 6c):
 
-1. Confirmar o schema real do evento com o squad do I9 e atualizar
-   `docs/contratos.md`.
-2. Criar `I9ClientReal(I9Client)` em `i9_client.py`, implementando
-   `obter_estado_atual` para consumir o tópico de verdade.
-3. Trocar o `return I9ClientMock()` por uma escolha baseada em
-   `settings.i9_client` (o `.env` já tem a variável `A5_I9_CLIENT` reservada
-   para isso).
+1. Confirmar com o S3 o campo `context` do alerta e atualizar `docs/contratos.md`.
+2. Criar `S3ClientReal(S3Client)` em `s3_client.py`.
+3. Trocar o retorno de `get_s3_client()` por uma escolha baseada em `settings.s3_client`.
 
 Nenhum `service.py` dos módulos precisa mudar — eles só conhecem a interface
-`I9Client`, nunca a implementação concreta.
+`S3Client`, nunca a implementação concreta.
 
 ---
 
@@ -244,8 +241,8 @@ Nenhum `service.py` dos módulos precisa mudar — eles só conhecem a interface
 |---|---|
 | RF1 — Catálogo de EPI | `modules/catalogo_epi/` + `api/catalogo.py` (CRUD de EPIs com aliases; catálogo da zona espelha a política) |
 | Zonas monitoradas | `modules/zonas/` + `api/zonas.py` (cadastro, polígono, câmera; alterar a geometria gera nova versão da política; `DELETE` desativa e `DELETE ?definitivo=true` apaga, só sem política nem histórico) |
-| RF2 — Política de violação | `modules/politica_violacao/` + `api/politica.py` |
-| RF3 — Receber estado do I9 | `modules/gestao_alertas/service.py::estado_atual_da_zona` |
+| RF2 — Política de violação | `modules/politica_violacao/` + `api/politica.py`; publicação em `modules/publicacao/` + `api/integracoes.py` |
+| RF3 — Estado por item | sem fonte no A5: I9 e S2 não enviam nada ao A5 (ver `docs/contratos.md`) |
 | RF4 — Alertas via S3 | `modules/gestao_alertas/service.py::alertas_ativos` |
 | RF5 — Reconhecimento (ACK) | `modules/gestao_alertas/service.py::reconhecer` |
 | RF6 — Desligamento manual | `modules/gestao_alertas/service.py::desligar_manualmente` + `auth/permissions.py` |
@@ -253,11 +250,11 @@ Nenhum `service.py` dos módulos precisa mudar — eles só conhecem a interface
 | RF8 — Isolamento front/back | toda a pasta `api/` só chama `service`s, nunca `integrations/` direto |
 | RF9 — Perfis de acesso | `auth/permissions.py` + `auth/service.py` (login, sessão) + `auth/deps.py` (papel por rota) + `api/acessos.py` |
 | RF10 — Relatórios | `modules/gestao_alertas/service.py::relatorio_por_zona` + exportação CSV em `api/historico.py` |
-| RF11 — Histórico com filtros | `modules/gestao_alertas/service.py::historico` |
+| RF11 — Histórico com filtros | `modules/gestao_alertas/service.py::historico` (consulta ao S3) |
 | RF12 — Turnos de monitoramento | `modules/politica_violacao/` (`Turno`, `monitoramento_ativo`) + `api/monitoramento.py` (`PUT` troca a grade; `GET .../ativo`) |
 | RF13 — Status de conexão | `integrations/health.py` + `GET /health` |
-| RNF1 — Auditabilidade | todo ACK/MUTE/desligamento passa por `GestaoAlertasRepository.registrar_acao` |
-| RNF2 — Confiança intermediária | `GET /alertas/zonas/{z}/estado` devolve `classificacao` (baixa/incerta/alta); `politica_violacao/service.py::classificar_confianca` + `A5_CONFIANCA_MINIMA`/`MAXIMA` no `.env` |
+| RNF1 — Auditabilidade | todo ACK/MUTE/CLOSE vai ao S3 com `actor`; o S3 guarda quem e quando e o A5 lê no histórico |
+| RNF2 — Confiança intermediária | fora do A5: a confiança é do S2 (evento UNCERTAIN); o A5 só roteia UNCERTAIN para a tela (ROUTING, severidade LOW) |
 
 ---
 
@@ -265,14 +262,14 @@ Nenhum `service.py` dos módulos precisa mudar — eles só conhecem a interface
 
 Para manter esta primeira entrega enxuta, ficou de fora:
 
-- **Persistência real.** Todos os `repository.py` guardam dados em memória
-  (um dicionário Python). Reiniciar o servidor apaga tudo. Quando o time
-  decidir o banco (SQL ou não), o lugar certo para plugar é `src/a5/db/`.
+- **Banco de produção.** O A5 já grava em banco (SQLAlchemy; SQLite `a5.db` por padrão). Para Postgres:
+  `A5_DATABASE_URL=postgresql+psycopg://...` e instalar o driver. Ainda não há migrações (as tabelas são criadas
+  na partida); se o esquema mudar em produção, adotar Alembic.
 - **Autenticação de produção.** Já há login (`POST /auth/login`, token Bearer com
-  validade de 8 h, senha com PBKDF2), mas usuários e sessões ficam em memória.
+  validade de 8 h, senha com PBKDF2), usuários e sessões ficam no banco.
   Para produção, trocar `auth/service.py` por SSO/Supabase Auth mantendo
   `auth/deps.py` como única porta de entrada nas rotas.
-- **Clientes reais para I9/S2/S3/S4.** Ver seção 5.
+- **Clientes reais para P6/S1/S2/I9/S3/S4.** Ver seção 5.
 - **CORS e deploy.** O `main.py` está com a configuração mínima do FastAPI,
   sem nada de produção ainda.
 

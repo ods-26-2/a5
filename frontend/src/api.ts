@@ -1,7 +1,7 @@
 import { encerrarSessao, token } from './session';
 import type {
-  Alerta, AtualizarEPI, AtualizarUsuario, AtualizarZona, EPI, EstadoItem, FiltroHistorico, NovaPolitica,
-  NovaZona, NovoEPI, NovoUsuario, Ocorrencia, Papel, Politica, Registro, Relatorio, Saude, SessaoApi,
+  Alerta, AlertaHistorico, ArtefatoPublicado, AtualizarEPI, AtualizarRota, AtualizarUsuario, AtualizarZona, Camera, EPI, FiltroHistorico, NovaPolitica,
+  NovaZona, NovoEPI, NovoUsuario, Ocorrencia, Papel, Politica, Relatorio, RotaAlerta, RotaSalva, Saude, SessaoApi,
   Turno, Usuario, ZonaCadastro,
 } from './types';
 
@@ -77,7 +77,7 @@ export const q = (params: Record<string, string | undefined>) => {
 };
 
 const paramsHistorico = (f: FiltroHistorico) =>
-  q({ zona_id: f.zona, usuario: f.usuario, tipo: f.tipo, desde: f.desde, ate: f.ate });
+  q({ zona_id: f.zona, usuario: f.usuario, estado: f.estado, severidade: f.severidade, desde: f.desde, ate: f.ate });
 
 /** Baixa um arquivo (CSV) com a sessão e dispara o download no navegador. */
 async function baixar(path: string, nome: string): Promise<void> {
@@ -101,6 +101,12 @@ export const api = {
   criarUsuario: (u: NovoUsuario) => post<Usuario>('/usuarios', u),
   atualizarUsuario: (id: string, d: AtualizarUsuario) => patch<Usuario>(`/usuarios/${enc(id)}`, d),
 
+  // --- cameras (P6, mock) ---
+  cameras: (somenteLivres = false) => request<Camera[]>(`/cameras${somenteLivres ? '?somente_livres=true' : ''}`),
+  /** Quadro da camera como URL local (blob): um <img>/CSS nao envia o token, entao baixamos com ele. */
+  quadroDaCamera: async (id: string): Promise<string> =>
+    URL.createObjectURL(await (await fetchAutenticado(`/cameras/${enc(id)}/frame`)).blob()),
+
   // --- zonas e turnos ---
   zonas: (inativas = false) => request<ZonaCadastro[]>(`/zonas${inativas ? '?incluir_inativas=true' : ''}`),
   criarZona: (z: NovaZona) => post<ZonaCadastro>('/zonas', z),
@@ -121,12 +127,16 @@ export const api = {
   politicasVigentes: () => request<Politica[]>('/politica'),
   politicaVigente: (zona: string) => request<Politica>(`/politica/zonas/${enc(zona)}`),
   versoes: (zona: string) => request<Politica[]>(`/politica/zonas/${enc(zona)}/versoes`),
+  artefatosPublicados: () => request<ArtefatoPublicado[]>('/integracoes/artefatos'),
   definirPolitica: (zona: string, corpo: NovaPolitica) => post<Politica>(`/politica/zonas/${enc(zona)}`, corpo),
+
+  // --- severidade (A5 define; S3 calcula) ---
+  rotaAlerta: () => request<RotaAlerta>('/severidade'),
+  atualizarRota: (d: AtualizarRota) => put<RotaSalva>('/severidade', d),
 
   // --- supervisao ---
   ocorrencias: (zona?: string) => request<Ocorrencia[]>(`/supervisao/ocorrencias${q({ zona_id: zona })}`),
   alertas: (zona?: string) => request<Alerta[]>(`/alertas${q({ zona_id: zona })}`),
-  estadoDaZona: (zona: string) => request<EstadoItem[]>(`/alertas/zonas/${enc(zona)}/estado`),
   // Com sessão, o backend usa o usuário/papel do token e ignora o que vai no corpo.
   reconhecer: (id: string, usuario: string) => post<unknown>(`/alertas/${id}/ack`, { usuario }),
   silenciar: (id: string, usuario: string) => post<unknown>(`/alertas/${id}/mute`, { usuario }),
@@ -134,7 +144,7 @@ export const api = {
     post<unknown>(`/alertas/${id}/desligar`, { usuario, papel, motivo: motivo || null }),
 
   // --- historico ---
-  historico: (f: FiltroHistorico = {}) => request<Registro[]>(`/historico${paramsHistorico(f)}`),
+  historico: (f: FiltroHistorico = {}) => request<AlertaHistorico[]>(`/historico${paramsHistorico(f)}`),
   relatorio: (zona: string, f: Pick<FiltroHistorico, 'desde' | 'ate'> = {}) =>
     request<Relatorio>(`/historico/relatorio/${enc(zona)}${q({ desde: f.desde, ate: f.ate })}`),
   exportarHistorico: (f: FiltroHistorico = {}) => baixar(`/historico/exportar${paramsHistorico(f)}`, 'historico-a5.csv'),

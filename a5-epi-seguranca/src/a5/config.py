@@ -3,20 +3,59 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="A5_")
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="A5_", extra="ignore")
 
     env: str = "development"
     log_level: str = "INFO"
 
-    i9_client: str = "mock"
+    # Banco de dados. SQLite em arquivo por padrao; para Postgres: A5_DATABASE_URL=postgresql+psycopg://...
+    database_url: str = "sqlite:///a5.db"
+
+    # Clientes dos componentes vizinhos. Todos sao mock por enquanto.
+    # Saida: s1 (ZONES), s2 (RULES), i9 (PPE_CATALOG), s3 (ROUTING e acoes).
+    # Entrada: s3 (alertas e historico), s4 (clipes), p6 (cameras e quadro), i3 (calibracao/homografia).
+    s1_client: str = "mock"
     s2_client: str = "mock"
+    i9_client: str = "mock"
+    i3_client: str = "mock"
+    p6_client: str = "mock"
     s3_client: str = "mock"
     s4_client: str = "mock"
 
-    # RNF2 / RF-orquestração: faixa de confiança intermediária vira "incerto",
-    # nunca ação automática nem silêncio.
-    confianca_minima: float = 0.4
-    confianca_maxima: float = 0.8
+    # Barramento (B3/B2): "mock" (padrao, tudo em memoria) ou "kafka" (clientes reais de S1, S2, I9, S3 e S4 pelo
+    # Kafka do projeto). P6 e I3 continuam mock. Ver docs/kafka.md.
+    bus: str = "mock"
+    kafka_bootstrap: str = "34.66.235.91:9093"  # temporario (Google Cloud de testes); nao fixar no codigo
+    kafka_group_id: str = "A5-backend"  # cada componente usa o seu group.id
+    kafka_topic_map: str = ""  # JSON {"<schema>": "<topico>"}; vazio = topico igual ao schema (6c: um topico por schema)
+    kafka_reply_timeout_s: float = 10.0
+    kafka_envelope_occurred_at: bool = False  # True: envia tambem `occurred_at` (= published_at), como no guia do Kafka
+    # Base das URIs dos artefatos publicados (descritor `uri`). Padrao registry://a5 (nao existe registro de B5);
+    # para servir pelo proprio A5: http://<host>:8000/registro
+    registry_base_url: str = "registry://a5"
+    # Como o front reproduz uma media_uri s4://... (o 6c nao define); vazio = URL de demonstracao
+    s4_playback_base: str = ""
+
+    # MUTE exige mute_until (6c): duracao padrao do silenciamento quando o usuario nao informa.
+    silencio_padrao_minutos: int = 15
+
+    # Janela de debounce (ms) das regras enviadas ao S2 (RULES). Valor assumido:
+    # a decisao e da aplicacao e deve ser calibrada com dados reais.
+    debounce_ms: int = 2000
+
+    # Confianca das regras enviadas ao S2 (obrigatorias no 6c; valores do exemplo do 6c, a calibrar com dados
+    # reais). A politica do A5 nao as edita: so a tolerancia.
+    regra_min_confidence: float = 0.70
+    regra_uncertain_below: float = 0.85
+
+    # Sistema de coordenadas das zonas enviadas ao S1 (ZONES): METERS converte o poligono desenhado
+    # pela homografia do I3 (cameras sem calibracao saem em PIXELS); PIXELS nao converte e deixa a
+    # projecao para o S1. Ver docs/contratos.md.
+    zonas_coordenadas: str = "METERS"
+
+    # Histerese de entrada/saida das zonas enviadas ao S1 (ZONES, em ms). Valores assumidos.
+    zona_histerese_entrada_ms: int = 500
+    zona_histerese_saida_ms: int = 1500
 
     # RF9: com True, as rotas de acao exigem login (token Bearer). Com False, ainda
     # aceitam chamadas sem token (usuario/papel no corpo), como antes.

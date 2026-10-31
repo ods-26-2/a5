@@ -3,29 +3,53 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from src.a5.integrations.i9_client import EstadoItemEPI
+
+
+class Deteccao(BaseModel):
+    """Caixa a desenhar sobre o clipe, normalizada [0,1] pela resolucao da camera.
+    Vem do I9 (bbox em pixels), nao do alerta do S3."""
+    label: str
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class AlertaA5(BaseModel):
+    """Alerta do S3 (ods.s3.alert); zona/pessoa/EPI/duracao/caixas vem da extensao `context`."""
+    alerta_id: str
+    event_id: str | None = None
+    clip_id: str | None = None
+    zona_id: str
+    pessoa_id: str
+    epi: str
+    severidade: Literal["alta", "media", "baixa"]  # HIGH / MEDIUM / LOW do S3
+    titulo: str
+    mensagem: str
+    criado_em: datetime
+    estado: Literal["CREATED", "ACKNOWLEDGED", "MUTED", "CLOSED"]
+    reconhecido: bool = False
+    silenciado: bool = False
+    silenciado_ate: datetime | None = None
+    destinatarios: list[str] = []  # user:/group:/role:<id> (ROUTING); o som e o push so tocam para quem esta aqui
+    canais: list[Literal["SOUND", "SCREEN", "PUSH"]] = []  # o S3 so publica; quem toca som/push e o A5
+    duracao_ms: int | None = None
+    deteccoes: list["Deteccao"] = []
+
+
+class AlertaHistorico(AlertaA5):
+    """Alerta do historico (S3, qualquer estado) com quem agiu e a evidencia (S4)."""
+    reconhecido_por: str | None = None
+    reconhecido_em: datetime | None = None
+    encerrado_por: str | None = None
+    encerrado_em: datetime | None = None
+    evidencia_url: str | None = None
 
 
 class RegistroDesligamento(BaseModel):
+    """Resposta do desligamento manual (CLOSE aceito pelo S3). Nao e guardado no A5: o S3 grava
+    closed_by/closed_at e o historico vem de la."""
     alerta_id: str
     usuario: str
     registrado_em: datetime
     motivo: str | None = None
-
-
-class ReconhecimentoRegistrado(BaseModel):
-    alerta_id: str
-    usuario: str
-    registrado_em: datetime
-    tipo: str  # "ack" | "mute" | "desligamento"
-    zona_id: str | None = None  # contexto do alerta no momento da acao (RF11: filtro por setor)
-    epi: str | None = None
-    # Evidencia do alerta no momento da acao (S4), para a auditoria rever o que foi tratado.
-    evidencia_url: str | None = None
-    evidencia_inicio_seg: float | None = None
-    evidencia_fim_seg: float | None = None
-
-
-class EstadoClassificado(EstadoItemEPI):
-    """Estado do I9 + faixa de confianca (RNF2). 'incerta' = duvida."""
-    classificacao: Literal["baixa", "incerta", "alta"]

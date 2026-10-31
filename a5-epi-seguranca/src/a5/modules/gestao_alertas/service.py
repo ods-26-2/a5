@@ -1,15 +1,44 @@
 """
 Modulo Gestao de Alertas.
 
-RF3  - Receber estado por item de I9 (via orquestracao simples abaixo).
-RF4  - Disparar/consultar alertas de violacao roteados por S3.
-RF5  - Reconhecimento (ACK) do alerta, com autor e horario.
-RF6  - Desligamento manual do alarme por profissional competente, auditado.
-RF10 - Relatorios analiticos de violacoes.
-RF11 - Consulta de historico com filtros.
-RNF1 - Toda ACK/MUTE/desligamento registra autor e horario.
+Tudo aqui vem do S3 (alertas e historico) ou vai para o S3 (acoes do operador). O A5 nao
+guarda alertas nem historico proprio.
+
+RF4  - Alertas de violacao roteados por S3 (ods.s3.alert).
+RF5  - Reconhecimento (ACKNOWLEDGE); o S3 registra acknowledged_by/acknowledged_at.
+RF6  - Desligamento manual por profissional competente = CLOSE; o S3 registra closed_by/closed_at.
+RF10 - Relatorios analiticos de violacoes, calculados sobre o historico do S3.
+RF11 - Historico com filtros: periodo, estado e severidade vao na ods.s3.alerts.query; zona e
+       usuario sao filtrados aqui, sobre o que o S3 devolveu.
 """
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
+
+from src.a5.auth.permissions import Papel, usuario_pode_desligar_alarme
+from src.a5.config import settings
+from src.a5.integrations.contracts.ods import AcaoAlertaS3, AlertaS3Payload
+from src.a5.integrations.s3_client import S3Client, get_s3_client
+from src.a5.integrations.s4_client import S4Client, get_s4_client
+from src.a5.modules.gestao_alertas.models import (
+    AlertaA5,
+    AlertaHistorico,
+    Deteccao,
+    RegistroDesligamento,
+)
+
+# O ods.s3.alert (contrato do S3 de 30/10) NAO traz zona, EPI nem duracao. Como o A5 escreve o texto
+# da rota (routing.MODELO), ele le esses campos de volta da mensagem. Provisorio: o certo e o S3
+# repassar os campos do evento (ou o A5 consumir o ods.s2.event).
+_MENSAGEM = re.compile(r"^Pessoa sem (?P<epi>.+) em (?P<zona>.+) há (?P<seg>\d+) s$")
+
+
+def _contexto_da_mensagem(mensagem: str) -> tuple[str, str, int | None]:
+    m = _MENSAGEM.match(mensagem)
+    return (m["zona"], m["epi"], int(m["seg"]) * 1000) if m else ("", "", None)
+
+
+_SEVERIDADE = {"HIGH": "alta", "MEDIUM": "media", "LOW": "baixa"}
+_SEVERIDADE_S3 = {v: k for k, v in _SEVERIDADE.items()}
 
 
 def _utc(dt: datetime | None) -> datetime | None:
@@ -19,129 +48,130 @@ def _utc(dt: datetime | None) -> datetime | None:
     return dt
 
 
-from src.a5.auth.permissions import Papel, usuario_pode_desligar_alarme
-from src.a5.integrations.i9_client import EstadoItemEPI, I9Client, get_i9_client
-from src.a5.integrations.s3_client import AlertaS3, S3Client, get_s3_client
-from src.a5.integrations.s4_client import S4Client, get_s4_client
-from src.a5.modules.gestao_alertas.models import RegistroDesligamento, ReconhecimentoRegistrado
-from src.a5.modules.gestao_alertas.repository import (
-    GestaoAlertasRepository,
-    get_gestao_alertas_repository,
-)
+class AcaoRecusada(Exception):
+    """O S3 respondeu ERROR ao comando (ALERT_NOT_FOUND, INVALID_TRANSITION, UNAUTHORIZED_ACTOR, INVALID_PAYLOAD)."""
+
+    def __init__(self, codigo: str, mensagem: str):
+        super().__init__(mensagem)
+        self.codigo = codigo
 
 
 class GestaoAlertasService:
     def __init__(
         self,
-        repo: GestaoAlertasRepository | None = None,
-        i9_client: I9Client | None = None,
         s3_client: S3Client | None = None,
         s4_client: S4Client | None = None,
     ):
-        self._repo = repo or get_gestao_alertas_repository()
-        self._i9 = i9_client or get_i9_client()
         self._s3 = s3_client or get_s3_client()
         self._s4 = s4_client or get_s4_client()
 
-    def estado_atual_da_zona(self, zona_id: str) -> list[EstadoItemEPI]:
-        """RF3 - estado por item vindo de I9."""
-        return self._i9.obter_estado_atual(zona_id)
+    # ---- S3: alertas (a unica entrada de dados de violacao do A5) ---------------------
 
-    def alertas_ativos(self, zona_id: str | None = None) -> list[AlertaS3]:
-        """RF4 - alertas qualificados vindos de S3."""
-        return self._s3.listar_alertas_ativos(zona_id)
+    @staticmethod
+    def _montar(alerta: AlertaS3Payload) -> AlertaA5:
+        c = alerta.context  # extensao pedida ao S3 (nao esta no contrato de 30/10): zona, pessoa, EPI, duracao, caixas
+        zona, epi, duracao = (c.zone_id, c.equipment_item, c.duration_ms) if c else _contexto_da_mensagem(alerta.message)
+        return AlertaA5(
+            alerta_id=alerta.alert_id,
+            event_id=alerta.event_id,
+            clip_id=alerta.clip_id,
+            zona_id=zona,
+            pessoa_id=(c.entity_id or "") if c else "",
+            epi=epi,
+            severidade=_SEVERIDADE[alerta.severity],
+            titulo=alerta.title,
+            mensagem=alerta.message,
+            criado_em=alerta.created_at,
+            estado=alerta.state,
+            reconhecido=alerta.acknowledged_by is not None,
+            silenciado=alerta.state == "MUTED",
+            silenciado_ate=alerta.muted_until,
+            destinatarios=list(alerta.recipients),
+            canais=list(alerta.channels),
+            duracao_ms=duracao,
+            deteccoes=[Deteccao(**b.model_dump()) for b in c.boxes] if c else [],
+        )
 
-    def _contexto(self, alerta_id: str) -> dict:
-        """Zona, EPI e evidencia do alerta, gravados junto da acao: a auditoria filtra por
-        setor e consegue rever o que foi tratado mesmo depois do alerta sair da lista."""
-        alerta = next((a for a in self._s3.listar_alertas_ativos() if a.alerta_id == alerta_id), None)
-        if not alerta:
-            return {}
-        contexto = {"zona_id": alerta.zona_id, "epi": alerta.epi}
-        evidencia = self._s4.obter_evidencia(alerta_id)
-        if evidencia:
-            contexto.update(
-                evidencia_url=evidencia.url_referencia,
-                evidencia_inicio_seg=evidencia.inicio_seg,
-                evidencia_fim_seg=evidencia.fim_seg,
-            )
-        return contexto
+    def alertas_ativos(self, zona_id: str | None = None) -> list[AlertaA5]:
+        """RF4 - alertas do S3 ainda nao encerrados (CLOSED). So o CLOSE (decisao humana) tira
+        o alerta da lista."""
+        alertas = [self._montar(a) for a in self._s3.listar_alertas() if a.state != "CLOSED"]
+        return [a for a in alertas if not zona_id or a.zona_id == zona_id]
+
+    def _enviar(self, acao: AcaoAlertaS3) -> None:
+        reply = self._s3.enviar_acao(acao)
+        if reply.status != "OK":
+            erro = reply.error
+            raise AcaoRecusada(erro.code if erro else "ERROR", erro.message if erro else "S3 recusou.")
 
     def reconhecer(self, alerta_id: str, usuario: str) -> bool:
-        """RF5 - ACK."""
-        ok = self._s3.enviar_ack(alerta_id, usuario)
-        if ok:
-            self._repo.registrar_acao(
-                ReconhecimentoRegistrado(
-                    alerta_id=alerta_id,
-                    usuario=usuario,
-                    registrado_em=datetime.now(timezone.utc),
-                    tipo="ack",
-                    **self._contexto(alerta_id),
-                )
-            )
-        return ok
+        """RF5 - ACKNOWLEDGE."""
+        self._enviar(AcaoAlertaS3(alert_id=alerta_id, action="ACKNOWLEDGE", actor=f"user:{usuario}"))
+        return True
 
-    def silenciar(self, alerta_id: str, usuario: str) -> bool:
-        """MUTE - silenciamento temporario, distinto do desligamento (RF6)."""
-        ok = self._s3.enviar_mute(alerta_id, usuario)
-        if ok:
-            self._repo.registrar_acao(
-                ReconhecimentoRegistrado(
-                    alerta_id=alerta_id,
-                    usuario=usuario,
-                    registrado_em=datetime.now(timezone.utc),
-                    tipo="mute",
-                    **self._contexto(alerta_id),
-                )
-            )
-        return ok
+    def silenciar(self, alerta_id: str, usuario: str, minutos: int | None = None) -> bool:
+        """MUTE com mute_until (obrigatorio no 6c), distinto do desligamento (RF6)."""
+        ate = datetime.now(timezone.utc) + timedelta(minutes=minutos or settings.silencio_padrao_minutos)
+        self._enviar(AcaoAlertaS3(alert_id=alerta_id, action="MUTE", actor=f"user:{usuario}", mute_until=ate))
+        return True
 
     def desligar_manualmente(self, alerta_id: str, usuario: str, papel: Papel, motivo: str | None = None):
-        """RF6 - restrito a profissional competente (RF9/permissoes)."""
+        """RF6 - restrito a profissional competente (RF9/permissoes). Envia CLOSE ao S3 (o
+        6c nao tem "desligar alarme": encerrar o alerta e o equivalente)."""
         if not usuario_pode_desligar_alarme(papel):
             raise PermissionError(f"Papel '{papel}' nao pode desligar o alarme manualmente.")
+        self._enviar(AcaoAlertaS3(alert_id=alerta_id, action="CLOSE", actor=f"user:{usuario}", reason=motivo))
+        return RegistroDesligamento(
+            alerta_id=alerta_id, usuario=usuario, registrado_em=datetime.now(timezone.utc), motivo=motivo
+        )
 
-        registro = RegistroDesligamento(
-            alerta_id=alerta_id,
-            usuario=usuario,
-            registrado_em=datetime.now(timezone.utc),
-            motivo=motivo,
+    # ---- historico (S3: ods.s3.alerts.query) ------------------------------------------
+
+    def _historico(self, alerta: AlertaS3Payload) -> AlertaHistorico:
+        base = self._montar(alerta)
+        clipe = self._s4.obter_clipe(alerta.clip_id) if alerta.clip_id else None
+        return AlertaHistorico(
+            **base.model_dump(),
+            reconhecido_por=alerta.acknowledged_by,
+            reconhecido_em=alerta.acknowledged_at,
+            encerrado_por=alerta.closed_by,
+            encerrado_em=alerta.closed_at,
+            evidencia_url=self._s4.url_de_reproducao(clipe.media_uri) if clipe else None,
         )
-        self._repo.registrar_desligamento(registro)
-        self._repo.registrar_acao(
-            ReconhecimentoRegistrado(
-                alerta_id=alerta_id,
-                usuario=usuario,
-                registrado_em=registro.registrado_em,
-                tipo="desligamento",
-                **self._contexto(alerta_id),
-            )
-        )
-        return registro
 
     def historico(
         self,
         zona_id: str | None = None,
         usuario: str | None = None,
-        tipo: str | None = None,
+        estado: str | None = None,
+        severidade: str | None = None,
         desde: datetime | None = None,
         ate: datetime | None = None,
-    ):
-        """RF11 - consulta de historico com filtros (setor, usuario, tipo de acao, periodo)."""
-        return self._repo.historico(
-            zona_id=zona_id, usuario=usuario, tipo=tipo, desde=_utc(desde), ate=_utc(ate)
+        limite: int = 500,
+    ) -> list[AlertaHistorico]:
+        """RF11 - historico de alertas do S3 (todos os estados), mais recentes primeiro.
+        `severidade` aceita alta/media/baixa; `usuario` casa com quem reconheceu ou encerrou."""
+        alertas = self._s3.consultar_alertas(
+            de=_utc(desde), ate=_utc(ate), estado=estado,
+            severidade=_SEVERIDADE_S3.get(severidade) if severidade else None, limite=limite,
         )
+        alertas.sort(key=lambda a: (a.created_at, a.alert_id), reverse=True)  # o S3 entrega do mais antigo ao mais novo
+        itens = [self._historico(a) for a in alertas]
+        if zona_id:
+            itens = [a for a in itens if a.zona_id == zona_id]
+        if usuario:
+            quem = {usuario, f"user:{usuario}"}
+            itens = [a for a in itens if a.reconhecido_por in quem or a.encerrado_por in quem]
+        return itens
+
+    def alertas_da_zona(self, zona_id: str) -> list[AlertaHistorico]:
+        return self.historico(zona_id=zona_id)
 
     def relatorio_por_zona(
         self, zona_id: str, desde: datetime | None = None, ate: datetime | None = None
     ) -> dict:
         """RF10 - relatorio analitico: violacoes por severidade e por tipo de EPI, no periodo."""
-        desde, ate = _utc(desde), _utc(ate)
-        alertas = [
-            a for a in self.alertas_ativos(zona_id)
-            if (desde is None or a.criado_em >= desde) and (ate is None or a.criado_em <= ate)
-        ]
+        alertas = self.historico(zona_id=zona_id, desde=desde, ate=ate)
         por_severidade: dict[str, int] = {}
         por_epi: dict[str, int] = {}
         for a in alertas:

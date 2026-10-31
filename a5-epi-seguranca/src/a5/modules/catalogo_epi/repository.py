@@ -1,51 +1,62 @@
-"""Persistencia em memoria. Trocar por um repositorio real (SQL) quando houver DB."""
-from itertools import count
+"""Persistencia do catalogo global de EPIs e das entradas por zona (banco)."""
+from src.a5.db.session import sessao
+from src.a5.db.tables import CatalogoEntradaRow, EpiRow
 from src.a5.modules.catalogo_epi.models import CatalogoEntrada, EPI
 
-_EPIS_SEED = [
-    EPI(id="capacete", nome="Capacete", aliases=["capacete", "helmet", "hard hat"]),
-    EPI(id="colete", nome="Colete refletivo", aliases=["colete", "vest", "safety vest"]),
-    EPI(id="luvas", nome="Luvas", aliases=["luva", "luvas", "glove", "gloves"]),
-    EPI(id="oculos", nome="Oculos de protecao", aliases=["oculos", "glasses", "goggles"]),
-    EPI(id="mascara", nome="Mascara", aliases=["mascara", "mask"]),
-    EPI(id="protetor_auricular", nome="Protetor auricular", aliases=["protetor auricular", "earmuffs"]),
-    EPI(id="bota", nome="Bota de seguranca", aliases=["bota", "boot", "boots"]),
-]
+
+def _epi(r: EpiRow) -> EPI:
+    return EPI(id=r.id, nome=r.nome, ativo=r.ativo, aliases=list(r.aliases or []))
+
+
+def _entrada(r: CatalogoEntradaRow) -> CatalogoEntrada:
+    return CatalogoEntrada(id=str(r.pk), zona_id=r.zona_id, epi_id=r.epi_id, ativo=r.ativo)
 
 
 class CatalogoRepository:
-    def __init__(self):
-        self._epis: dict[str, EPI] = {e.id: e for e in _EPIS_SEED}
-        self._entradas: dict[str, CatalogoEntrada] = {}
-        self._ids = count(1)
-
     def listar_epis(self) -> list[EPI]:
-        return list(self._epis.values())
+        with sessao() as s:
+            return [_epi(r) for r in s.query(EpiRow).order_by(EpiRow.nome)]
 
     def buscar_epi(self, epi_id: str) -> EPI | None:
-        return self._epis.get(epi_id)
+        with sessao() as s:
+            r = s.get(EpiRow, epi_id)
+            return _epi(r) if r else None
 
     def salvar_epi(self, epi: EPI) -> EPI:
-        self._epis[epi.id] = epi
+        with sessao() as s:
+            r = s.get(EpiRow, epi.id) or EpiRow(id=epi.id)
+            r.nome, r.ativo, r.aliases = epi.nome, epi.ativo, list(epi.aliases)
+            s.merge(r)
         return epi
 
     def listar_por_zona(self, zona_id: str) -> list[CatalogoEntrada]:
-        return [e for e in self._entradas.values() if e.zona_id == zona_id and e.ativo]
+        with sessao() as s:
+            linhas = (
+                s.query(CatalogoEntradaRow)
+                .filter(CatalogoEntradaRow.zona_id == zona_id, CatalogoEntradaRow.ativo.is_(True))
+                .order_by(CatalogoEntradaRow.pk)
+            )
+            return [_entrada(r) for r in linhas]
 
     def adicionar(self, zona_id: str, epi_id: str) -> CatalogoEntrada:
-        entrada = CatalogoEntrada(id=str(next(self._ids)), zona_id=zona_id, epi_id=epi_id)
-        self._entradas[entrada.id] = entrada
-        return entrada
+        with sessao() as s:
+            r = CatalogoEntradaRow(zona_id=zona_id, epi_id=epi_id, ativo=True)
+            s.add(r)
+            s.flush()
+            return _entrada(r)
 
     def buscar_entrada(self, entrada_id: str) -> CatalogoEntrada | None:
-        return self._entradas.get(entrada_id)
+        with sessao() as s:
+            r = s.get(CatalogoEntradaRow, int(entrada_id)) if entrada_id.isdigit() else None
+            return _entrada(r) if r else None
 
     def desativar(self, entrada_id: str) -> bool:
-        entrada = self._entradas.get(entrada_id)
-        if not entrada:
-            return False
-        entrada.ativo = False
-        return True
+        with sessao() as s:
+            r = s.get(CatalogoEntradaRow, int(entrada_id)) if entrada_id.isdigit() else None
+            if r is None:
+                return False
+            r.ativo = False
+            return True
 
 
 _repo_singleton = CatalogoRepository()

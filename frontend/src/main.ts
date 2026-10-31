@@ -4,6 +4,7 @@ import { paginaEpis } from './pages/epis';
 import { paginaHistorico } from './pages/historico';
 import { paginaLogin } from './pages/login';
 import { paginaPoliticas } from './pages/politicas';
+import { paginaSeveridade } from './pages/severidade';
 import { paginaSupervisao } from './pages/supervisao';
 import { paginaUsuarios } from './pages/usuarios';
 import { paginaZonas } from './pages/zonas';
@@ -15,6 +16,7 @@ const PAGINAS: Record<string, (el: HTMLElement) => () => void> = {
   '/supervisao': paginaSupervisao,
   '/zonas': paginaZonas,
   '/politicas': paginaPoliticas,
+  '/severidade': paginaSeveridade,
   '/epis': paginaEpis,
   '/historico': paginaHistorico,
   '/usuarios': paginaUsuarios,

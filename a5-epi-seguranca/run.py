@@ -8,9 +8,10 @@ insere o caminho dos pacotes diretamente na lista `sys.path` do processo,
 dentro do proprio Python - isso sempre funciona, independente do shell.
 
 Uso:
-    python3 run.py
+    python3 run.py        (Windows: python run.py)
 
-Se voce instalou os pacotes em outro lugar (nao em ~/a5-libs), rode assim:
+Se voce instalou os pacotes em outro lugar (nao em ~/a5-libs, ou seja, a pasta
+a5-libs dentro da sua pasta de usuario), rode assim:
     python3 run.py /caminho/para/seus/pacotes
 """
 import os
@@ -60,7 +61,8 @@ except ModuleNotFoundError:
         "Se 'Tem algo com nome uvicorn' for True mas o import ainda falha,\n"
         "o pip usado para instalar e o 'python3' usado para rodar sao versoes\n"
         "diferentes do Python. Confirme rodando:\n"
-        "  which python3 && which pip && python3 --version && pip --version",
+        "  Linux/macOS: which python3 && which pip && python3 --version && pip --version\n"
+        "  Windows    : where python && where pip && python --version && pip --version",
         file=sys.stderr,
     )
     raise

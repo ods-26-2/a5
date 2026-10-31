@@ -1,5 +1,5 @@
 """
-RF9 - usuarios, login e sessoes (em memoria).
+RF9 - usuarios, login e sessoes (guardados no banco).
 
 Senhas ficam como hash PBKDF2 com sal. Sessoes sao tokens aleatorios com validade.
 E simples de proposito: trocar por SSO/Supabase Auth mantendo `identidade()` e
@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 
 from src.a5.auth.models import AtualizarUsuario, NovoUsuario, Usuario
 from src.a5.auth.permissions import Papel
+from src.a5.db.session import sessao
+from src.a5.db.tables import SessaoRow, UsuarioRow
 
 _ITERACOES = 120_000
 VALIDADE_SESSAO = timedelta(hours=8)
@@ -22,86 +24,96 @@ def _hash(senha: str, sal: bytes) -> str:
 
 
 class AuthService:
-    def __init__(self):
-        self._usuarios: dict[str, Usuario] = {}
-        self._senhas: dict[str, tuple[bytes, str]] = {}
-        self._sessoes: dict[str, tuple[str, datetime]] = {}
+    """Usuarios e sessoes guardados no banco (tabelas `usuarios` e `sessoes`)."""
+
+    @staticmethod
+    def _usuario(r: UsuarioRow) -> Usuario:
+        return Usuario(id=r.id, nome=r.nome, papel=Papel(r.papel), ativo=r.ativo)
 
     # --- usuarios ---
     def listar(self) -> list[Usuario]:
-        return list(self._usuarios.values())
+        with sessao() as s:
+            return [self._usuario(r) for r in s.query(UsuarioRow).order_by(UsuarioRow.id)]
 
     def obter(self, usuario_id: str) -> Usuario | None:
-        return self._usuarios.get(usuario_id)
+        with sessao() as s:
+            r = s.get(UsuarioRow, usuario_id)
+            return self._usuario(r) if r else None
 
-    def _definir_senha(self, usuario_id: str, senha: str) -> None:
+    @staticmethod
+    def _definir_senha(r: UsuarioRow, senha: str) -> None:
         if len(senha) < 4:
             raise ValueError("A senha precisa de pelo menos 4 caracteres.")
         sal = secrets.token_bytes(16)
-        self._senhas[usuario_id] = (sal, _hash(senha, sal))
+        r.senha_sal, r.senha_hash = sal, _hash(senha, sal)
 
     def cadastrar(self, novo: NovoUsuario) -> Usuario:
-        existente = self._usuarios.get(novo.id)
-        if existente is not None:
-            raise ValueError(f"O usuario '{novo.id}' ja existe.")
-        if novo.senha is not None:
-            self._definir_senha(novo.id, novo.senha)
-        usuario = Usuario(id=novo.id, nome=novo.nome, papel=novo.papel)
-        self._usuarios[usuario.id] = usuario
-        return usuario
+        with sessao() as s:
+            if s.get(UsuarioRow, novo.id) is not None:
+                raise ValueError(f"O usuario '{novo.id}' ja existe.")
+            r = UsuarioRow(id=novo.id, nome=novo.nome, papel=novo.papel.value, ativo=True)
+            if novo.senha is not None:
+                self._definir_senha(r, novo.senha)
+            s.add(r)
+            return self._usuario(r)
 
     def atualizar(self, usuario_id: str, dados: AtualizarUsuario) -> Usuario:
-        atual = self._usuarios.get(usuario_id)
-        if atual is None:
-            raise LookupError(f"Usuario '{usuario_id}' nao encontrado.")
-        campos = dados.model_dump(exclude_none=True, exclude={"senha"})
-        novo = atual.model_copy(update=campos)
-        if atual.papel == Papel.ADMINISTRADOR and (
-            novo.papel != Papel.ADMINISTRADOR or not novo.ativo
-        ):
-            outros = [
-                u for u in self._usuarios.values()
-                if u.id != usuario_id and u.papel == Papel.ADMINISTRADOR and u.ativo
-            ]
-            if not outros:
-                raise ValueError("Precisa existir pelo menos um administrador ativo.")
-        if dados.senha is not None:
-            self._definir_senha(usuario_id, dados.senha)
-        self._usuarios[usuario_id] = novo
-        if not novo.ativo:
-            self._encerrar_sessoes(usuario_id)
-        return novo
+        with sessao() as s:
+            r = s.get(UsuarioRow, usuario_id)
+            if r is None:
+                raise LookupError(f"Usuario '{usuario_id}' nao encontrado.")
+            atual = self._usuario(r)
+            campos = dados.model_dump(exclude_none=True, exclude={"senha"})
+            novo = atual.model_copy(update=campos)
+            if atual.papel == Papel.ADMINISTRADOR and (
+                novo.papel != Papel.ADMINISTRADOR or not novo.ativo
+            ):
+                outros = (
+                    s.query(UsuarioRow)
+                    .filter(
+                        UsuarioRow.id != usuario_id,
+                        UsuarioRow.papel == Papel.ADMINISTRADOR.value,
+                        UsuarioRow.ativo.is_(True),
+                    )
+                    .count()
+                )
+                if not outros:
+                    raise ValueError("Precisa existir pelo menos um administrador ativo.")
+            if dados.senha is not None:
+                self._definir_senha(r, dados.senha)
+            r.nome, r.papel, r.ativo = novo.nome, novo.papel.value, novo.ativo
+            if not novo.ativo:
+                s.query(SessaoRow).filter(SessaoRow.usuario_id == usuario_id).delete()
+            return novo
 
     # --- sessoes ---
     def login(self, usuario_id: str, senha: str) -> tuple[str, Usuario] | None:
-        usuario = self._usuarios.get(usuario_id)
-        registro = self._senhas.get(usuario_id)
-        if usuario is None or registro is None or not usuario.ativo:
-            return None
-        sal, esperado = registro
-        if not hmac.compare_digest(_hash(senha, sal), esperado):
-            return None
-        token = secrets.token_urlsafe(32)
-        self._sessoes[token] = (usuario_id, datetime.now(timezone.utc) + VALIDADE_SESSAO)
-        return token, usuario
+        with sessao() as s:
+            r = s.get(UsuarioRow, usuario_id)
+            if r is None or r.senha_hash is None or not r.ativo:
+                return None
+            if not hmac.compare_digest(_hash(senha, r.senha_sal), r.senha_hash):
+                return None
+            token = secrets.token_urlsafe(32)
+            s.add(SessaoRow(token=token, usuario_id=usuario_id, expira_em=datetime.now(timezone.utc) + VALIDADE_SESSAO))
+            return token, self._usuario(r)
 
     def usuario_do_token(self, token: str) -> Usuario | None:
-        sessao = self._sessoes.get(token)
-        if sessao is None:
-            return None
-        usuario_id, expira = sessao
-        usuario = self._usuarios.get(usuario_id)
-        if expira < datetime.now(timezone.utc) or usuario is None or not usuario.ativo:
-            self._sessoes.pop(token, None)
-            return None
-        return usuario
+        with sessao() as s:
+            sess = s.get(SessaoRow, token)
+            if sess is None:
+                return None
+            r = s.get(UsuarioRow, sess.usuario_id)
+            if sess.expira_em < datetime.now(timezone.utc) or r is None or not r.ativo:
+                s.delete(sess)
+                return None
+            return self._usuario(r)
 
     def logout(self, token: str) -> None:
-        self._sessoes.pop(token, None)
-
-    def _encerrar_sessoes(self, usuario_id: str) -> None:
-        for token in [t for t, (u, _) in self._sessoes.items() if u == usuario_id]:
-            del self._sessoes[token]
+        with sessao() as s:
+            sess = s.get(SessaoRow, token)
+            if sess is not None:
+                s.delete(sess)
 
 
 _auth_singleton: AuthService | None = None
@@ -122,11 +134,13 @@ def _semear(auth: AuthService) -> None:
 
     if settings.env == "development":
         for papel in Papel:
+            if auth.obter(papel.value) is not None:
+                continue
             auth.cadastrar(NovoUsuario(
                 id=papel.value, nome=papel.value.capitalize(), papel=papel,
                 senha=(settings.admin_senha or "admin123") if papel == Papel.ADMINISTRADOR else f"{papel.value}123",
             ))
-    elif settings.admin_senha:
+    elif settings.admin_senha and auth.obter("administrador") is None:
         auth.cadastrar(NovoUsuario(
             id="administrador", nome="Administrador", papel=Papel.ADMINISTRADOR,
             senha=settings.admin_senha,

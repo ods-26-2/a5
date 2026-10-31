@@ -12,10 +12,12 @@ from src.a5.modules.catalogo_epi.models import (
 )
 from src.a5.modules.catalogo_epi.service import CatalogoEPIService
 from src.a5.modules.politica_violacao.service import PoliticaViolacaoService
+from src.a5.modules.publicacao.service import PublicacaoService
 
 router = APIRouter(prefix="/catalogo", tags=["catalogo-epi"])
 service = CatalogoEPIService()
 politicas = PoliticaViolacaoService()
+publicacao = PublicacaoService()
 
 
 def _exigir_zona_sem_politica(zona_id: str | None) -> None:
@@ -41,7 +43,9 @@ def _zonas_que_exigem(epi_id: str) -> list[str]:
 @router.post("/epis", response_model=EPI, status_code=201)
 def criar_epi(novo: NovoEPI, _=Depends(somente_administrador)):
     try:
-        return service.criar_epi(novo)
+        epi = service.criar_epi(novo)
+        publicacao.sincronizar()  # o catalogo do I9 ganha o item novo
+        return epi
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -55,7 +59,9 @@ def atualizar_epi(epi_id: str, dados: AtualizarEPI, _=Depends(somente_administra
             detail=f"O EPI '{epi_id}' e exigido pelas politicas das zonas: {', '.join(zonas)}.",
         )
     try:
-        return service.atualizar_epi(epi_id, dados)
+        epi = service.atualizar_epi(epi_id, dados)
+        publicacao.sincronizar()
+        return epi
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:

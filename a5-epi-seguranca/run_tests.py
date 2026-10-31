@@ -3,7 +3,7 @@ Roda os testes sem depender de PYTHONPATH (mesmo motivo do run.py - ver esse
 arquivo para a explicacao completa).
 
 Uso:
-    python3 run_tests.py
+    python3 run_tests.py        (Windows: python run_tests.py)
     python3 run_tests.py /caminho/para/seus/pacotes   (se nao usou ~/a5-libs)
 """
 import os

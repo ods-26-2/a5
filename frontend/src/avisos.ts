@@ -1,0 +1,27 @@
+import type { Alerta } from './types';
+
+/**
+ * Som e push dos alertas. O S3 so publica `channels`; quem toca o som e manda o push e o A5
+ * (contrato do S3 de 30/10, secao 8). Regras: para em ACK/MUTE/CLOSE e volta quando o
+ * `muted_until` passa (o S3 nao tem temporizador: o alerta continua MUTED).
+ */
+export interface Quem { usuario: string; papel: string }
+
+export const ehDestinatario = (a: Alerta, q: Quem): boolean =>
+  (a.destinatarios ?? []).some((d) => d === `user:${q.usuario}` || d === `role:${q.papel}`);
+
+/** Alerta que ainda exige atencao: recem-criado, ou silenciado cujo prazo ja passou. */
+export function exigeAtencao(a: Alerta, agora: Date): boolean {
+  if (a.estado === 'CREATED') return true;
+  if (a.estado === 'MUTED') return !!a.silenciado_ate && new Date(a.silenciado_ate).getTime() <= agora.getTime();
+  return false;
+}
+
+export const devemTocarSom = (alertas: Alerta[], q: Quem, agora = new Date()): Alerta[] =>
+  alertas.filter((a) => a.canais?.includes('SOUND') && ehDestinatario(a, q) && exigeAtencao(a, agora));
+
+export const devemNotificar = (alertas: Alerta[], q: Quem, agora = new Date()): Alerta[] =>
+  alertas.filter((a) => a.canais?.includes('PUSH') && ehDestinatario(a, q) && exigeAtencao(a, agora));
+
+/** Chave de uma notificacao: o mesmo alerta volta a notificar depois de um silencio que expirou. */
+export const chaveDeNotificacao = (a: Alerta): string => `${a.alerta_id}|${a.estado}|${a.silenciado_ate ?? ''}`;

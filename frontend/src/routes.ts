@@ -8,6 +8,7 @@ export const ROTAS: Record<string, RotaInfo> = {
   '/supervisao': { titulo: 'Supervisão', visivel: () => true },
   '/zonas': { titulo: 'Zonas', visivel: () => true },
   '/politicas': { titulo: 'Políticas', visivel: () => true },
+  '/severidade': { titulo: 'Severidade', visivel: () => true },
   '/epis': { titulo: 'EPIs', visivel: () => true },
   '/historico': { titulo: 'Histórico', visivel: podeVerRelatorios },
   '/usuarios': { titulo: 'Usuários', visivel: ehAdministrador },

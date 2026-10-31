@@ -12,12 +12,19 @@ class Ponto(BaseModel):
 
 
 class Zona(BaseModel):
+    """Retrato da zona dentro de uma versao da politica. Na criacao da politica so o `id`
+    importa: o resto vem do cadastro de zonas (camera, resolucao e coordenadas)."""
     id: str
     nome: str | None = None
+    camera_id: str | None = None
+    # Resolucao do quadro da camera quando a politica foi criada; e com ela que o
+    # poligono normalizado vira pixels no artefato ZONES enviado ao S1.
+    largura_quadro: int | None = None
+    altura_quadro: int | None = None
     # V6/S1: toda zona declara seu sistema de coordenadas. O editor B6 exporta
     # coordenadas normalizadas [0,1] relativas ao quadro da camera.
     espaco_coordenadas: Literal["imagem_normalizada"] = "imagem_normalizada"
-    # Vazio = zona so por id (sem geometria). Com geometria, minimo 3 pontos.
+    # Vazio = a zona e o quadro inteiro da camera. Com area desenhada, minimo 3 pontos.
     poligono: list[Ponto] = Field(default_factory=list)
 
     @field_validator("poligono")
@@ -32,18 +39,16 @@ class EquipamentoExigido(BaseModel):
     epi_id: str  # id, nome ou alias; o service converte para o id canonico
     # None = herda o padrao da politica.
     tempo_tolerancia_segundos: int | None = Field(None, ge=0)
-    confianca_minima: float | None = Field(None, ge=0.0, le=1.0)
 
 
 class NovaPolitica(BaseModel):
     """Corpo de criacao. Cada POST gera uma nova versao da politica da zona."""
     id: str | None = None  # slug (ex.: "obra-civil-sp"); padrao: "politica-<zona>"
     zona: Zona
-    classe_pessoa: str = "pessoa"
     equipamentos_obrigatorios: list[EquipamentoExigido] = Field(..., min_length=1)
-    # Padroes da politica, usados pelos equipamentos que nao definem os seus.
+    # Padrao da politica, usado pelos equipamentos que nao definem a sua tolerancia.
+    # A politica so define TOLERANCIA: a confianca da deteccao nao e decisao do A5.
     tempo_tolerancia_segundos: int = Field(10, ge=0)
-    confianca_minima: float = Field(0.6, ge=0.0, le=1.0)
 
     @field_validator("equipamentos_obrigatorios", mode="before")
     @classmethod
@@ -55,20 +60,17 @@ class NovaPolitica(BaseModel):
 
 
 class RequisitoEfetivo(BaseModel):
-    """Equipamento exigido ja com tolerancia e confianca resolvidas."""
+    """Equipamento exigido ja com a tolerancia resolvida."""
     epi_id: str
     tempo_tolerancia_segundos: int
-    confianca_minima: float
 
 
 class PoliticaViolacao(BaseModel):
     id: str
     versao: int
     zona: Zona
-    classe_pessoa: str
     equipamentos_obrigatorios: list[EquipamentoExigido]
     tempo_tolerancia_segundos: int
-    confianca_minima: float
     criada_em: datetime
 
     def requisitos(self) -> list[RequisitoEfetivo]:
@@ -79,9 +81,6 @@ class PoliticaViolacao(BaseModel):
                     self.tempo_tolerancia_segundos
                     if e.tempo_tolerancia_segundos is None
                     else e.tempo_tolerancia_segundos
-                ),
-                confianca_minima=(
-                    self.confianca_minima if e.confianca_minima is None else e.confianca_minima
                 ),
             )
             for e in self.equipamentos_obrigatorios

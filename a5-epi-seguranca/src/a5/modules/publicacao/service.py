@@ -1,0 +1,264 @@
+"""
+Publicacao dos artefatos do A5 (arquitetura 6c): o que o A5 ENVIA aos outros componentes.
+
+  ZONES        -> S1   um artefato por camera: em METROS (homografia do I3) ou, sem calibracao, em PIXELS
+  RULES        -> S2   o conjunto inteiro de regras (o comando substitui o que o S2 tinha)
+  PPE_CATALOG  -> I9   itens de EPI e exigencia por zona
+  ROUTING      -> S3   severidade (definida pelo A5, calculada pelo S3), destinatarios e canais
+
+`sincronizar()` monta os quatro a partir do estado atual (zonas ativas, politicas vigentes, catalogo
+de EPIs) e so envia o que MUDOU desde o ultimo envio bem-sucedido (o ultimo envio fica na tabela
+`artefatos_publicados`). Por isso e seguro chamar depois de qualquer alteracao e tambem para
+tentar de novo apos uma falha: o que ja foi entregue nao e reenviado.
+"""
+import hashlib
+import json
+import logging
+from datetime import datetime, timezone
+
+from src.a5.config import settings
+from src.a5.db.session import sessao
+from src.a5.db.tables import ArtefatoPublicadoRow
+from src.a5.integrations.contracts.artefatos import (
+    ConteudoPpeCatalog,
+    ConteudoRegras,
+    ConteudoZones,
+    DescritorArtefato,
+    ExigenciaZona,
+    ItemCatalogo,
+    RegraS2,
+    ZonaS1,
+)
+from src.a5.integrations.i3_client import I3Client, get_i3_client
+from src.a5.integrations.i9_client import I9Client, get_i9_client
+from src.a5.integrations.s1_client import S1Client, get_s1_client
+from src.a5.integrations.s2_client import S2Client, get_s2_client
+from src.a5.integrations.s3_client import S3Client, get_s3_client
+from src.a5.modules.catalogo_epi.repository import CatalogoRepository, get_catalogo_repository
+from src.a5.modules.politica_violacao.repository import PoliticaRepository, get_politica_repository
+from src.a5.modules.severidade.service import SeveridadeService
+from src.a5.modules.zonas.homografia import poligono_em_metros
+from src.a5.modules.zonas.repository import ZonaRepository, get_zona_repository
+from src.a5.integrations.p6_client import P6Client, get_p6_client
+
+log = logging.getLogger("a5.publicacao")
+
+QUADRO_INTEIRO = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+
+
+def _hash(obj) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+class PublicacaoService:
+    def __init__(
+        self,
+        zonas: ZonaRepository | None = None,
+        politicas: PoliticaRepository | None = None,
+        catalogo: CatalogoRepository | None = None,
+        p6: P6Client | None = None,
+        i3: I3Client | None = None,
+        s1: S1Client | None = None,
+        s2: S2Client | None = None,
+        i9: I9Client | None = None,
+        s3: S3Client | None = None,
+    ):
+        self._zonas = zonas or get_zona_repository()
+        self._politicas = politicas or get_politica_repository()
+        self._catalogo = catalogo or get_catalogo_repository()
+        self._p6 = p6 or get_p6_client()
+        self._i3 = i3 or get_i3_client()
+        self._s1 = s1 or get_s1_client()
+        self._s2 = s2 or get_s2_client()
+        self._i9 = i9 or get_i9_client()
+        self._s3 = s3 or get_s3_client()
+
+    # ---- montagem ---------------------------------------------------------------------
+
+    def _politicas_vigentes_ativas(self):
+        ativas = {z.id: z for z in self._zonas.listar() if z.ativa}
+        return [(ativas[p.zona.id], p) for p in self._politicas.listar_vigentes() if p.zona.id in ativas]
+
+    def montar_zones(self) -> tuple[dict[str, ConteudoZones], dict[str, str]]:
+        """ZONES por camera (so zonas ativas; zona e camera sao 1:1).
+
+        Com `zonas_coordenadas = METERS` e a camera calibrada no I3, o poligono desenhado (normalizado
+        no quadro) vira pixels do quadro da calibracao e depois metros pela homografia, e o artefato
+        leva o `space_id`. Camera sem calibracao sai em PIXELS (o S1 projeta, se quiser). Se a
+        projecao falha para alguma zona, a camera inteira fica de fora e o erro volta no segundo item
+        ({artifact_id: mensagem}); o S1 continua com a ultima versao boa."""
+        resolucao = {c.id: (c.largura, c.altura) for c in self._p6.listar_cameras()}
+        zonas_por_camera: dict[str, list] = {}
+        for z in self._zonas.listar():
+            if z.ativa:
+                zonas_por_camera.setdefault(z.camera_id, []).append(z)
+
+        conteudos: dict[str, ConteudoZones] = {}
+        erros: dict[str, str] = {}
+        for camera, zonas in zonas_por_camera.items():
+            calibracao = self._i3.obter_calibracao(camera) if settings.zonas_coordenadas == "METERS" else None
+            if calibracao is not None:
+                largura, altura = calibracao.image_width, calibracao.image_height
+            else:
+                largura, altura = resolucao.get(camera, (1, 1))
+            try:
+                itens = []
+                for z in zonas:
+                    norm = [[p.x, p.y] for p in z.poligono] if len(z.poligono) >= 3 else QUADRO_INTEIRO
+                    px = [(x * largura, y * altura) for x, y in norm]
+                    if calibracao is not None:
+                        try:
+                            poligono = poligono_em_metros(calibracao.homography_px_to_m, px)
+                        except ValueError as exc:
+                            raise ValueError(f"zona '{z.id}': {exc}") from exc
+                    else:
+                        poligono = [[round(x, 1), round(y, 1)] for x, y in px]
+                    itens.append(ZonaS1(
+                        zone_id=z.id, name=z.nome or z.id, polygon=poligono,
+                        enter_hysteresis_ms=settings.zona_histerese_entrada_ms,
+                        exit_hysteresis_ms=settings.zona_histerese_saida_ms,
+                    ))
+            except ValueError as exc:
+                erros[f"zones-a5-{camera}"] = f"Nao foi possivel converter a zona pela homografia de {camera}: {exc}"
+                continue
+            conteudos[camera] = ConteudoZones(
+                coordinates="METERS" if calibracao is not None else "PIXELS",
+                space_id=calibracao.space_id if calibracao is not None else None,
+                source_ids=[camera], zones=itens,
+            )
+        return conteudos, erros
+
+    def montar_regras(self) -> list[RegraS2]:
+        regras: list[RegraS2] = []
+        for zona, politica in self._politicas_vigentes_ativas():
+            for req in politica.requisitos():
+                regras.append(RegraS2(
+                    rule_id=f"a5-{zona.id}-{req.epi_id}",
+                    zone_id=zona.id,
+                    equipment_item=req.epi_id,
+                    min_confidence=settings.regra_min_confidence,
+                    uncertain_below=settings.regra_uncertain_below,
+                    min_duration_ms=req.tempo_tolerancia_segundos * 1000,
+                    debounce_ms=settings.debounce_ms,
+                ))
+        return regras
+
+    def montar_catalogo(self) -> ConteudoPpeCatalog:
+        itens = [
+            ItemCatalogo(equipment_item=e.id, name=e.nome, class_aliases=list(e.aliases))
+            for e in self._catalogo.listar_epis() if e.ativo
+        ]
+        exigidas = [
+            ExigenciaZona(zone_id=zona.id, items=[r.epi_id for r in politica.requisitos()])
+            for zona, politica in self._politicas_vigentes_ativas()
+        ]
+        return ConteudoPpeCatalog(items=itens, required=exigidas)
+
+    # ---- registro dos envios ----------------------------------------------------------
+
+    def _ultimo(self, artifact_id: str) -> ArtefatoPublicadoRow | None:
+        with sessao() as s:
+            r = s.get(ArtefatoPublicadoRow, artifact_id)
+            if r is not None:
+                s.expunge(r)
+            return r
+
+    def _descritor(self, artifact_id: str, kind: str, hash_: str, conteudo: dict) -> DescritorArtefato:
+        ultimo = self._ultimo(artifact_id)
+        n = 1 + (int(ultimo.artifact_version.rsplit("-", 1)[1]) if ultimo else 0)
+        return DescritorArtefato(
+            artifact_id=artifact_id,
+            artifact_version=f"{artifact_id}-{n}",
+            kind=kind,
+            uri=f"{settings.registry_base_url.rstrip('/')}/{artifact_id}/{n}",
+            hash_sha256=hash_,
+            valid_from=datetime.now(timezone.utc),
+        )
+
+    def _registrar(self, d: DescritorArtefato, destino: str, conteudo: dict) -> None:
+        with sessao() as s:
+            r = s.get(ArtefatoPublicadoRow, d.artifact_id) or ArtefatoPublicadoRow(artifact_id=d.artifact_id)
+            r.kind, r.destino, r.artifact_version, r.hash_sha256 = d.kind, destino, d.artifact_version, d.hash_sha256
+            r.publicado_em = d.valid_from
+            r.descritor = d.model_dump(mode="json")
+            r.conteudo = conteudo
+            s.merge(r)
+
+    # ---- envio ------------------------------------------------------------------------
+
+    def sincronizar(self) -> dict:
+        """Envia os artefatos que mudaram. Devolve {"enviados": [...], "erros": {artifact_id: msg}}."""
+        enviados: list[str] = []
+        erros: dict[str, str] = {}
+
+        def tentar(artifact_id: str, kind: str, destino: str, base: dict, montar, enviar) -> None:
+            h = _hash(base)
+            ultimo = self._ultimo(artifact_id)
+            if ultimo is not None and ultimo.hash_sha256 == h:
+                return
+            try:
+                d = self._descritor(artifact_id, kind, h, base)
+                conteudo = montar(d)
+                enviar(d, conteudo)
+                self._registrar(d, destino, conteudo.model_dump(mode="json") if hasattr(conteudo, "model_dump") else conteudo)
+                enviados.append(d.artifact_version)
+            except Exception as exc:  # o proximo sincronizar() tenta de novo
+                log.warning("Falha ao enviar %s: %s", artifact_id, exc)
+                erros[artifact_id] = str(exc)
+
+        # ZONES: uma por camera; camera que ficou sem zona recebe um ZONES vazio (so se tinha zona antes).
+        zones, erros_zonas = self.montar_zones()
+        erros.update(erros_zonas)
+        with sessao() as s:
+            anteriores = {
+                r.artifact_id: r.conteudo for r in s.query(ArtefatoPublicadoRow).filter(ArtefatoPublicadoRow.kind == "ZONES")
+            }
+        for camera, conteudo in zones.items():
+            tentar(f"zones-a5-{camera}", "ZONES", "S1", conteudo.model_dump(mode="json"),
+                   lambda d, c=conteudo: c, lambda d, c: self._s1.publicar_zonas(d, c))
+        for artifact_id, antigo in anteriores.items():
+            camera = artifact_id.removeprefix("zones-a5-")
+            if camera not in zones and f"zones-a5-{camera}" not in erros_zonas and antigo.get("zones"):
+                vazio = ConteudoZones(source_ids=[camera], zones=[])
+                tentar(artifact_id, "ZONES", "S1", vazio.model_dump(mode="json"),
+                       lambda d, c=vazio: c, lambda d, c: self._s1.publicar_zonas(d, c))
+
+        # RULES: o comando substitui tudo, entao vai sempre o conjunto completo. Conjunto vazio so e
+        # enviado se o S2 ja tinha regras (para apagar), nunca como primeiro envio.
+        regras = self.montar_regras()
+        ultimo = self._ultimo("rules-a5")
+        if regras or (ultimo is not None and ultimo.conteudo.get("rules")):
+            base = [r.model_dump(mode="json") for r in regras]
+
+            def _montar(d: DescritorArtefato):
+                return ConteudoRegras(artifact_version=d.artifact_version, rules=regras)
+
+            def _enviar(d, c):
+                reply = self._s2.enviar_regras(d, c)
+                if reply.status != "OK":
+                    raise RuntimeError(f"S2 recusou as regras: {reply.error_code}")
+
+            tentar("rules-a5", "RULES", "S2", {"rules": base}, _montar, _enviar)
+
+        # PPE_CATALOG
+        catalogo = self.montar_catalogo()
+        tentar("ppe-a5", "PPE_CATALOG", "I9", catalogo.model_dump(mode="json"),
+               lambda d: catalogo, lambda d, c: self._i9.publicar_catalogo(d, c))
+
+        # ROUTING
+        rotas = {"routes": SeveridadeService(publicacao=self).routes_6c()}
+        tentar("routing-a5", "ROUTING", "S3", rotas, lambda d: rotas,
+               lambda d, c: self._s3.publicar_routing(d.model_dump(mode="json"), c))
+
+        return {"enviados": enviados, "erros": erros}
+
+    def listar_publicados(self) -> list[dict]:
+        with sessao() as s:
+            return [
+                {
+                    "artifact_id": r.artifact_id, "kind": r.kind, "destino": r.destino,
+                    "artifact_version": r.artifact_version, "publicado_em": r.publicado_em.isoformat(),
+                    "descritor": r.descritor, "conteudo": r.conteudo,
+                }
+                for r in s.query(ArtefatoPublicadoRow).order_by(ArtefatoPublicadoRow.kind, ArtefatoPublicadoRow.artifact_id)
+            ]

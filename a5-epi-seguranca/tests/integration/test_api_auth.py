@@ -31,17 +31,17 @@ def test_login_e_sessao():
 def test_papel_vem_da_sessao_e_nao_do_corpo():
     op = _h("operador", "operador123")
     # operador tentando se passar por supervisor no corpo: vale o papel da sessao
-    r = client.post("/alertas/alerta-0001/desligar", headers=op, json={"usuario": "x", "papel": "supervisor"})
+    r = client.post("/alertas/0f1e2d3c-4b5a-4968-8776-655443322110/desligar", headers=op, json={"usuario": "x", "papel": "supervisor"})
     assert r.status_code == 403
     sup = _h("supervisor", "supervisor123")
-    r = client.post("/alertas/alerta-0001/desligar", headers=sup, json={"motivo": "teste"})
+    r = client.post("/alertas/0f1e2d3c-4b5a-4968-8776-655443322110/desligar", headers=sup, json={"motivo": "teste"})
     assert r.status_code == 200 and r.json()["usuario"] == "supervisor"
 
 
 def test_permissoes_por_papel():
     op, sup, aud = (_h(u, f"{u}123") for u in ("operador", "supervisor", "auditor"))
     adm = _h("administrador", "admin123")
-    zona = {"id": "z-perm"}
+    zona = {"id": "z-perm", "camera_id": "cam-galpao"}
     assert client.post("/zonas", json=zona, headers=op).status_code == 403
     assert client.post("/zonas", json=zona, headers=sup).status_code == 201
     assert client.post("/catalogo/epis", json={"id": "x_epi", "nome": "X"}, headers=sup).status_code == 403
@@ -71,5 +71,5 @@ def test_exigir_login_bloqueia_chamadas_anonimas(monkeypatch):
     assert client.get("/zonas").status_code == 200  # modo padrao: anonimo aceito
     monkeypatch.setattr(settings, "exigir_login", True)
     assert client.get("/zonas").status_code == 401
-    assert client.post("/alertas/alerta-0001/ack", json={"usuario": "x"}).status_code == 401
+    assert client.post("/alertas/0f1e2d3c-4b5a-4968-8776-655443322110/ack", json={"usuario": "x"}).status_code == 401
     assert client.get("/zonas", headers=_h("operador", "operador123")).status_code == 200

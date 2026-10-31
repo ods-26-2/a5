@@ -37,3 +37,12 @@ def politica_vigente(zona_id: str, _=Depends(exigir_login)):
 @router.get("/zonas/{zona_id}/versoes", response_model=list[PoliticaViolacao])
 def listar_versoes(zona_id: str, _=Depends(exigir_login)):
     return service.listar_versoes(zona_id)
+
+
+@router.get("/routing")
+def artefato_routing(_=Depends(exigir_login)):
+    """Rotas de alerta de EPI (artefato ROUTING enviado ao S3): severidade, destinatarios e canais."""
+    from src.a5.modules.politica_violacao.routing import montar_routing
+    from src.a5.modules.severidade.service import SeveridadeService
+
+    return montar_routing(SeveridadeService().routes_6c())
