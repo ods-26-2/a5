@@ -65,6 +65,30 @@ Para apontar o frontend para um backend em outro endereço, crie o arquivo `fron
 A5_API_TARGET=http://meu-host:8000
 ```
 
+### Docker (Jetson / execução integrada)
+
+O `docker-compose.yml` da raiz empacota **backend + frontend**. O Kafka **não** sobe no compose: ele já roda na Jetson em `172.18.4.56:9092` (rede interna do Dcomp).
+
+```bash
+docker compose up -d --build
+# frontend: http://172.18.4.56:8095
+# backend:  http://172.18.4.56:8000/docs
+```
+
+A porta do frontend é **8095** (não 8080, que já é usado por outras aplicações na Jetson) e pode ser trocada por `A5_FRONTEND_PORT`. Padrões do compose: `A5_BUS=kafka`, `A5_KAFKA_BOOTSTRAP=172.18.4.56:9092`, SQLite no volume `a5-data` e `A5_REGISTRY_BASE_URL=http://172.18.4.56:8095/registro`.
+
+Para sobrescrever, crie um `.env` na raiz (ele é ignorado pelo git):
+
+```
+A5_FRONTEND_PORT=8095
+A5_BACKEND_PORT=8000
+A5_ADMIN_SENHA=troque-esta-senha
+# A5_ENV=production
+# A5_EXIGIR_LOGIN=true
+```
+
+O `.env` de `a5-epi-seguranca/` continua valendo para rodar sem Docker; dentro do container valem as variáveis do compose. O banco fica no volume nomeado `a5-data` (`docker compose down -v` apaga). A Jetson é ARM64: rode o build nela mesma; para gerar a imagem em uma máquina x86 use `docker buildx build --platform linux/arm64`.
+
 **Login (desenvolvimento):** `supervisor` / `supervisor123` (também `operador`, `auditor`; `administrador` / `admin123`). Detalhes do frontend em [`frontend/README.md`](frontend/README.md).
 
 ### Problemas comuns

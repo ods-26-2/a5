@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # Barramento (B3/B2): "mock" (padrao, tudo em memoria) ou "kafka" (clientes reais de S1, S2, I9, S3 e S4 pelo
     # Kafka do projeto). P6 e I3 continuam mock. Ver docs/kafka.md.
     bus: str = "mock"
-    kafka_bootstrap: str = "34.66.235.91:9093"  # temporario (Google Cloud de testes); nao fixar no codigo
+    kafka_bootstrap: str = "172.18.4.56:9092"  # Kafka da Jetson (rede interna do Dcomp); configurável por A5_KAFKA_BOOTSTRAP
     kafka_group_id: str = "A5-backend"  # cada componente usa o seu group.id
     kafka_topic_map: str = ""  # JSON {"<schema>": "<topico>"}; vazio = topico igual ao schema (6c: um topico por schema)
     kafka_reply_timeout_s: float = 10.0

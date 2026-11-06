@@ -8,9 +8,11 @@ Por padrão o A5 roda com mocks (sem broker). Para usar o Kafka do projeto, no `
 
 ```
 A5_BUS=kafka
-A5_KAFKA_BOOTSTRAP=34.66.235.91:9093      # temporário (Google Cloud de testes); em produção será local
+A5_KAFKA_BOOTSTRAP=172.18.4.56:9092       # Kafka da Jetson; acessível apenas pela rede interna do Dcomp
 A5_REGISTRY_BASE_URL=http://<host-do-a5>:8000/registro
 ```
+
+Com Docker, o `docker-compose.yml` da raiz já define essas variáveis (Kafka em `172.18.4.56:9092` e registro em `http://172.18.4.56:8095/registro`).
 
 Com `A5_BUS=kafka` os clientes de **S1, S2, I9, S3 e S4** passam a falar pelo barramento. **P6 (câmeras) e I3 (calibração)
 continuam mock**. Dá para ligar um componente só: `A5_S3_CLIENT=kafka`. Instale `pip install -r requirements.txt` (inclui
@@ -55,7 +57,7 @@ endereço que os outros squads alcançam; sem isso a `uri` continua `registry://
 
 ## O que NÃO foi verificado
 
-O ambiente de desenvolvimento não alcança `34.66.235.91:9093`. A integração foi testada com um Kafka falso em memória
+O ambiente de desenvolvimento não alcança `172.18.4.56:9092` (rede interna do Dcomp). A integração foi testada com um Kafka falso em memória
 (produtor, consumidor, request/reply, descarte de lixo, reenvio) e a subida com a biblioteca real foi conferida contra um
 endereço inalcançável (o A5 sobe e o `/health` mostra `barramento: erro`). **Falta rodar contra o broker real** e
 combinar com o S3/S2 os nomes de tópico, o formato de reply e o registro.
