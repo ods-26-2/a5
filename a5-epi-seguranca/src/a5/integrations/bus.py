@@ -10,10 +10,12 @@ Regras seguidas (Guia de Uso do Kafka e 6c):
   - a mesma mensagem pode chegar duas vezes (message_id repetido e descartado);
   - comando e consulta esperam a reply (correlation_id = message_id do pedido); se nao vier, o MESMO envelope
     (mesmo message_id, entao o servidor responde igual sem repetir o efeito) e reenviado uma vez;
-  - nada de poll em laco apertado: poll de 1 s e espera de 1 s depois de erro de leitura.
+  - nada de poll em laco apertado: poll de 1 s e espera de 1 s depois de erro de leitura;
+  - toda mensagem que o A5 publica e validada ANTES de ir ao Kafka pelo `ods-validator` (TRA-2, JSON Schemas do
+    ods-26-2/b1). Fora do contrato: nao e enviada e vira ErroDoBarramento (A5_VALIDAR_CONTRATOS=false desliga).
 
->>> A integracao com o broker real NAO foi exercitada contra o Kafka do projeto (o ambiente de desenvolvimento
-nao alcanca o endereco). Os testes usam `BarramentoMemoria` e um Kafka falso em memoria. <<<
+Testado contra o Kafka da nuvem (34.66.235.91:9093) em 27/11/2026; os testes automaticos usam `BarramentoMemoria`
+e um Kafka falso em memoria.
 """
 import json
 import logging
@@ -59,6 +61,52 @@ def topico_de(schema: str) -> str:
         except (ValueError, AttributeError):
             log.error("A5_KAFKA_TOPIC_MAP invalido; usando o schema como topico")
     return schema
+
+
+class _ValidadorContrato:
+    """ods-validator carregado uma vez. Schema que a biblioteca nao conhece (ex.: ods.s4.clip.query, fora da
+    Especificacao 1.0) passa sem validar e fica no log; sem a biblioteca instalada, a validacao e pulada."""
+
+    def __init__(self) -> None:
+        self._val = None
+        self._carregado = False
+        self._topicos: set[str] = set()
+
+    def _carregar(self):
+        if not self._carregado:
+            self._carregado = True
+            try:
+                from ods_validator import Validator
+
+                self._val = Validator()
+                t = self._val.topics
+                self._topicos = set(t() if callable(t) else t)
+            except Exception as exc:  # biblioteca ausente ou schemas quebrados: nao derruba o A5
+                log.warning("ods-validator indisponivel; mensagens saem sem validacao de contrato (%s)", exc)
+        return self._val
+
+    def erros(self, corpo: dict) -> list[str]:
+        if not settings.validar_contratos:
+            return []
+        val = self._carregar()
+        if val is None:
+            return []
+        if corpo.get("schema") not in self._topicos:
+            log.debug("schema %s fora do ods-validator; enviado sem validar", corpo.get("schema"))
+            return []
+        return val.find_message_errors(corpo)
+
+
+validador_contrato = _ValidadorContrato()
+
+
+def conferir_contrato(bruto: bytes) -> None:
+    """Barra no A5 a mensagem fora do contrato (guia do TRA-2: validar antes de publicar)."""
+    corpo = json.loads(bruto)
+    erros = validador_contrato.erros(corpo)
+    if erros:
+        log.error("mensagem %s fora do contrato, nao enviada: %s", corpo.get("schema"), "; ".join(erros))
+        raise ErroDoBarramento(f"{corpo.get('schema')} fora do contrato: {'; '.join(erros)}")
 
 
 def serializar(env: EnvelopeODS) -> bytes:
@@ -215,6 +263,7 @@ class BarramentoMemoria(_BarramentoBase):
         if self.entregas_falham:
             raise ErroDoBarramento("broker indisponivel (simulado)")
         bruto = serializar(env)
+        conferir_contrato(bruto)
         corpo = json.loads(bruto)
         self.publicadas.append(corpo)
         self.chaves.append(chave)
@@ -286,9 +335,11 @@ class BarramentoKafka(_BarramentoBase):
             if err is not None:
                 erros.append(str(err))
 
+        bruto = serializar(env)
+        conferir_contrato(bruto)
         try:
             p = self._obter_produtor()
-            p.produce(topic=topico_de(env.schema_name), value=serializar(env), key=chave, callback=ao_entregar)
+            p.produce(topic=topico_de(env.schema_name), value=bruto, key=chave, callback=ao_entregar)
             faltando = p.flush(10)
         except Exception as exc:  # BufferError, KafkaException, falta da biblioteca...
             raise ErroDoBarramento(f"falha ao publicar {env.schema_name}: {exc}") from exc
@@ -333,6 +384,7 @@ class BarramentoKafka(_BarramentoBase):
         except Exception:
             log.exception("nao foi possivel criar o consumidor Kafka")
             return
+        avisados: set[str] = set()
         try:
             while not self._parar.is_set():
                 if self._topicos_mudaram.is_set():
@@ -342,7 +394,10 @@ class BarramentoKafka(_BarramentoBase):
                 if msg is None:
                     continue
                 if msg.error():
-                    log.warning("erro de leitura do Kafka: %s", msg.error())
+                    texto = str(msg.error())
+                    if texto not in avisados:  # ex.: topico que ainda nao existe no broker: avisa uma vez so
+                        avisados.add(texto)
+                        log.warning("erro de leitura do Kafka: %s", texto)
                     self._parar.wait(1.0)
                     continue
                 self._recebido(msg.value())
@@ -362,8 +417,12 @@ _COMPONENTES = ("s1", "s2", "i9", "s3", "s4")
 
 
 def usa_kafka(componente: str) -> bool:
-    """True se o cliente deste componente deve falar pelo Kafka (A5_BUS=kafka ou A5_<C>_CLIENT=kafka)."""
-    return settings.bus == "kafka" or getattr(settings, f"{componente}_client") == "kafka"
+    """True se o cliente deste componente fala pelo Kafka. A5_<C>_CLIENT manda quando definido ("kafka" ou "mock",
+    ex.: A5_S2_CLIENT=mock enquanto o S2 nao responde); vazio segue A5_BUS."""
+    escolha = (getattr(settings, f"{componente}_client") or "").strip().lower()
+    if escolha:
+        return escolha == "kafka"
+    return settings.bus == "kafka"
 
 
 def get_bus() -> Barramento | None:

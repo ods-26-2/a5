@@ -2,7 +2,7 @@
 
 Squad VER-3 · ODS 2026/2 · v6
 
-Detecta e trata violações de uso de EPI. O **backend** (FastAPI) e o **frontend** (Vite + TypeScript) ficam em pastas separadas. P6, S1, S2, I9, S3 e S4 estão **mockados**. O A5 envia direto a S1 (zonas), S2 (regras), I9 (catálogo) e S3 (rotas e ações); recebe só de S3 (alertas e histórico), S4 (clipes) e P6 (câmeras). Os dados do A5 ficam em banco (SQLite por padrão).
+Detecta e trata violações de uso de EPI. O **backend** (FastAPI) e o **frontend** (Vite + TypeScript) ficam em pastas separadas. Com `A5_BUS=kafka` (padrão no Docker) o A5 fala com S1, S2, I9, S3 e S4 pelo **Kafka da nuvem** (`34.66.235.91:9093`); sem isso, tudo é mock. P6 e I3 são sempre mock. O A5 envia direto a S1 (zonas), S2 (regras), I9 (catálogo) e S3 (rotas e ações); recebe só de S3 (alertas e histórico), S4 (clipes) e P6 (câmeras). Os dados do A5 ficam em banco (SQLite por padrão).
 
 ```
 a5-epi-seguranca/   backend (API, módulos, mocks, testes)
@@ -65,17 +65,20 @@ Para apontar o frontend para um backend em outro endereço, crie o arquivo `fron
 A5_API_TARGET=http://meu-host:8000
 ```
 
-### Docker (Jetson / execução integrada)
+### Docker (nuvem / homologação)
 
-O `docker-compose.yml` da raiz empacota **backend + frontend**. O Kafka **não** sobe no compose: ele já roda na Jetson em `172.18.4.56:9092` (rede interna do Dcomp).
+No ambiente de homologação (aviso de 23/11), a Jetson roda só as camadas 1 e 2. O A5 roda na nuvem, na VM do GCP `136.111.254.249`, e usa o Kafka da nuvem. O `docker-compose.yml` da raiz empacota **backend + frontend**. O Kafka **não** sobe no compose.
 
 ```bash
 docker compose up -d --build
-# frontend: http://172.18.4.56:8095
-# backend:  http://172.18.4.56:8000/docs
+# frontend:  http://136.111.254.249:8095
+# API/docs:  http://136.111.254.249:8095/docs
+# registro:  http://136.111.254.249:8095/registro/<artifact_id>/<n>   (lido por I9, S1, S2, S3)
 ```
 
-A porta do frontend é **8095** (não 8080, que já é usado por outras aplicações na Jetson) e pode ser trocada por `A5_FRONTEND_PORT`. Padrões do compose: `A5_BUS=kafka`, `A5_KAFKA_BOOTSTRAP=172.18.4.56:9092`, SQLite no volume `a5-data` e `A5_REGISTRY_BASE_URL=http://172.18.4.56:8095/registro`.
+Padrões do compose: `A5_BUS=kafka`, `A5_KAFKA_BOOTSTRAP=34.66.235.91:9093`, `A5_REGISTRY_BASE_URL=http://136.111.254.249:8095/registro` e SQLite no volume `a5-data`. A porta **8095** precisa estar liberada no firewall do GCP (regra `allow-a5-frontend`), senão os outros squads não baixam os artefatos. A porta do frontend pode ser trocada por `A5_FRONTEND_PORT`.
+
+Depois de subir, confira com `docker compose logs backend | grep -i "reanuncio\|publicacao"` e em `GET /integracoes/artefatos`. Se o S2 ainda não responder e isso atrapalhar, ponha `A5_S2_CLIENT=mock` no `.env`.
 
 Para sobrescrever, crie um `.env` na raiz (ele é ignorado pelo git):
 
@@ -121,7 +124,8 @@ POST /politica/zonas/zona-producao-1
 ```
 
 - **Severidade** (`GET /severidade`, `PUT /severidade`, tela *Severidade*): o A5 **define** a severidade, os destinatários e os canais (uma rota por tipo de evento, como exige o S3; a dúvida é opcional) e publica o ROUTING ao S3. Os arquivos que o S3 pede ao A5 saem em `GET /integracoes/s3/routing` e `GET /integracoes/s3/permissoes`; o S3 (mock) **calcula** aplicando a rota ao evento consolidado do S2. Para testar sem o S2: `POST /integracoes/simular/evento-s2` (só em desenvolvimento).
-- **Barramento:** `A5_BUS=kafka` liga os clientes reais de S1, S2, I9, S3 e S4 pelo Kafka do B2 (padrão: mocks). Detalhes, divergências entre o guia e o 6c e o que falta verificar: [`docs/kafka.md`](a5-epi-seguranca/docs/kafka.md).
+- **Barramento:** `A5_BUS=kafka` liga os clientes reais de S1, S2, I9, S3 e S4 pelo Kafka da nuvem (fora do Docker, o padrão são os mocks). Toda mensagem publicada passa antes pelo `ods-validator` do TRA-2. Na partida, o A5 reanuncia a versão vigente de cada artefato; `POST /integracoes/reanunciar` repete os anúncios na hora. Detalhes, estado do broker e pendências: [`docs/kafka.md`](a5-epi-seguranca/docs/kafka.md).
+- **Kit B6 (MOD-2):** o frontend usa o OverlayPlayer (B6.1, supervisão) e o ZoneEditor (B6.2, zonas), copiados em `frontend/vendor/b6/` como manda o guia de integração. AlertConsole (B6.3) e AppShell (B6.4) ainda não são usados.
 - **Zonas em metros:** com a homografia do I3 (mock em `mocks/fixtures/i3_calibracoes.json`) o ZONES vai ao S1 em `METERS` com `space_id`; câmera sem calibração vai em `PIXELS`. Variáveis: `A5_ZONAS_COORDENADAS` (`METERS`/`PIXELS`) e `A5_I3_CLIENT=mock`.
 - Cada versão publica o que mudou: **ZONES → S1**, **RULES → S2** e **PPE_CATALOG → I9** (veja o que foi enviado na tela de Políticas ou em `GET /integracoes/artefatos`). Formatos e pontos a combinar: [`docs/contratos.md`](a5-epi-seguranca/docs/contratos.md).
 - O catálogo da zona espelha a política; com política definida, editá-lo direto responde 409.

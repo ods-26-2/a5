@@ -1,8 +1,9 @@
-# A5 (backend + frontend) na Jetson.
+# A5 (backend + frontend) na nuvem (VM do GCP).
 #
-# O Kafka NAO sobe aqui: ele ja roda na Jetson em 172.18.4.56:9092 e e externo
-# a este compose. Ajuste as variaveis em um .env na raiz (opcional) ou no
-# ambiente antes de rodar `docker compose up -d --build`.
+# Ambiente de homologacao (aviso de 23/11): camadas 1 e 2 na Jetson; o A5 (camada de
+# aplicacao) roda na nuvem e usa o Kafka da nuvem em 34.66.235.91:9093. O Kafka NAO
+# sobe aqui. Ajuste as variaveis em um .env na raiz (opcional) ou no ambiente antes
+# de rodar `docker compose up -d --build`.
 services:
   backend:
     build:
@@ -15,15 +16,24 @@ services:
       A5_ENV: ${A5_ENV:-development}
       A5_LOG_LEVEL: ${A5_LOG_LEVEL:-INFO}
       A5_BUS: ${A5_BUS:-kafka}
-      A5_KAFKA_BOOTSTRAP: ${A5_KAFKA_BOOTSTRAP:-172.18.4.56:9092}
+      A5_KAFKA_BOOTSTRAP: ${A5_KAFKA_BOOTSTRAP:-34.66.235.91:9093}
       A5_KAFKA_GROUP_ID: ${A5_KAFKA_GROUP_ID:-A5-backend}
       A5_KAFKA_TOPIC_MAP: ${A5_KAFKA_TOPIC_MAP:-}
       A5_KAFKA_ENVELOPE_OCCURRED_AT: ${A5_KAFKA_ENVELOPE_OCCURRED_AT:-false}
       A5_DATABASE_URL: ${A5_DATABASE_URL:-sqlite:////data/a5.db}
-      # Os outros componentes buscam os artefatos neste endereco. Como o A5 roda
-      # na mesma Jetson do Kafka, usamos o IP interno do Dcomp e a porta do front
-      # (o nginx repassa /registro para o backend).
-      A5_REGISTRY_BASE_URL: ${A5_REGISTRY_BASE_URL:-http://172.18.4.56:8095/registro}
+      # Os outros componentes (I9, S1, S2, S3) baixam os artefatos neste endereco:
+      # IP publico da VM + porta do front (o nginx repassa /registro para o backend).
+      # Precisa ser alcancavel por eles: libere a porta 8095 no firewall do GCP.
+      A5_REGISTRY_BASE_URL: ${A5_REGISTRY_BASE_URL:-http://136.111.254.249:8095/registro}
+      # Componente que ainda nao responde no Kafka pode ficar em mock (ex.: A5_S2_CLIENT=mock).
+      # Vazio = segue A5_BUS.
+      A5_S1_CLIENT: ${A5_S1_CLIENT:-}
+      A5_S2_CLIENT: ${A5_S2_CLIENT:-}
+      A5_I9_CLIENT: ${A5_I9_CLIENT:-}
+      A5_S3_CLIENT: ${A5_S3_CLIENT:-}
+      A5_S4_CLIENT: ${A5_S4_CLIENT:-}
+      A5_VALIDAR_CONTRATOS: ${A5_VALIDAR_CONTRATOS:-true}
+      A5_RESINCRONIZAR_S: ${A5_RESINCRONIZAR_S:-60}
       A5_EXIGIR_LOGIN: ${A5_EXIGIR_LOGIN:-false}
       A5_ADMIN_SENHA: ${A5_ADMIN_SENHA:-}
       A5_S4_PLAYBACK_BASE: ${A5_S4_PLAYBACK_BASE:-}
@@ -53,7 +63,7 @@ services:
     depends_on:
       - backend
     ports:
-      # 8095 em vez de 8080: a Jetson ja usa 8080 em outras aplicacoes.
+      # 8095 (porta liberada no firewall do GCP; o /registro tambem passa por aqui).
       - "${A5_FRONTEND_PORT:-8095}:80"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]

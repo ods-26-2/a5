@@ -32,6 +32,13 @@ def sincronizar(_=Depends(pode_configurar)):
     return service.sincronizar()
 
 
+@router.post("/reanunciar")
+def reanunciar(_=Depends(pode_configurar)):
+    """Repete em ods.artifact.published o anuncio da versao vigente de cada artefato (ZONES, PPE_CATALOG,
+    ROUTING, RULES), sem criar versao nova. Para quando um consumidor (ex.: I9) diz que nao recebeu."""
+    return service.reanunciar()
+
+
 def _arquivo_json(conteudo: dict, nome: str, versao: str | None = None) -> JSONResponse:
     cab = {"Content-Disposition": f'attachment; filename="{nome}"'}
     if versao:

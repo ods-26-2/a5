@@ -11,27 +11,35 @@ class Settings(BaseSettings):
     # Banco de dados. SQLite em arquivo por padrao; para Postgres: A5_DATABASE_URL=postgresql+psycopg://...
     database_url: str = "sqlite:///a5.db"
 
-    # Clientes dos componentes vizinhos. Todos sao mock por enquanto.
+    # Clientes dos componentes vizinhos. Vazio = segue A5_BUS; "kafka" ou "mock" forca um componente.
     # Saida: s1 (ZONES), s2 (RULES), i9 (PPE_CATALOG), s3 (ROUTING e acoes).
     # Entrada: s3 (alertas e historico), s4 (clipes), p6 (cameras e quadro), i3 (calibracao/homografia).
-    s1_client: str = "mock"
-    s2_client: str = "mock"
-    i9_client: str = "mock"
+    # P6 e I3 so tem mock.
+    s1_client: str = ""
+    s2_client: str = ""
+    i9_client: str = ""
     i3_client: str = "mock"
     p6_client: str = "mock"
-    s3_client: str = "mock"
-    s4_client: str = "mock"
+    s3_client: str = ""
+    s4_client: str = ""
 
     # Barramento (B3/B2): "mock" (padrao, tudo em memoria) ou "kafka" (clientes reais de S1, S2, I9, S3 e S4 pelo
     # Kafka do projeto). P6 e I3 continuam mock. Ver docs/kafka.md.
     bus: str = "mock"
-    kafka_bootstrap: str = "172.18.4.56:9092"  # Kafka da Jetson (rede interna do Dcomp); configurável por A5_KAFKA_BOOTSTRAP
+    kafka_bootstrap: str = "34.66.235.91:9093"  # Kafka da nuvem (GCP), usado pelas camadas 2 a 4; A5_KAFKA_BOOTSTRAP
     kafka_group_id: str = "A5-backend"  # cada componente usa o seu group.id
     kafka_topic_map: str = ""  # JSON {"<schema>": "<topico>"}; vazio = topico igual ao schema (6c: um topico por schema)
     kafka_reply_timeout_s: float = 10.0
     kafka_envelope_occurred_at: bool = False  # True: envia tambem `occurred_at` (= published_at), como no guia do Kafka
-    # Base das URIs dos artefatos publicados (descritor `uri`). Padrao registry://a5 (nao existe registro de B5);
-    # para servir pelo proprio A5: http://<host>:8000/registro
+    # Valida cada mensagem com o ods-validator (TRA-2) antes de publicar; fora do contrato nao sai.
+    validar_contratos: bool = True
+    # Com Kafka: reanuncia na partida a versao vigente de cada artefato (quem subiu depois ou perdeu o anuncio
+    # recebe de novo) e, a cada `resincronizar_s` segundos, tenta de novo o que falhou (ex.: S2 fora). 0 desliga.
+    reanunciar_na_partida: bool = True
+    resincronizar_s: int = 60
+    # Base das URIs dos artefatos publicados (descritor `uri`). Padrao registry://a5 (nao existe registro de B5),
+    # que os consumidores NAO conseguem ler. Defina o endereco publico do /registro do A5, ex.:
+    # http://136.111.254.249:8095/registro (nginx do front) ou http://<host>:8000/registro (backend direto)
     registry_base_url: str = "registry://a5"
     # Como o front reproduz uma media_uri s4://... (o 6c nao define); vazio = URL de demonstracao
     s4_playback_base: str = ""

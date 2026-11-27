@@ -2,12 +2,15 @@
 
 A `uri` do descritor de `ods.artifact.published` aponta aqui quando A5_REGISTRY_BASE_URL e
 `http://<host>:8000/registro`. Quem consome (S1, S2, I9, S3) carrega o conteudo desta URL.
-Sem login: e configuracao publicada, como no registro real. So a versao mais recente fica guardada."""
+Sem login: e configuracao publicada, como no registro real. So a versao mais recente fica guardada.
+O corpo e o JSON canonico do conteudo (chaves ordenadas, sem espacos): o SHA-256 desses bytes e o `hash_sha256`
+do descritor anunciado."""
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import Response
 
 from src.a5.db.session import sessao
 from src.a5.db.tables import ArtefatoPublicadoRow
+from src.a5.modules.publicacao.service import conteudo_canonico, hash_conteudo
 
 router = APIRouter(prefix="/registro", tags=["registro"])
 
@@ -21,4 +24,7 @@ def obter_artefato(artifact_id: str, versao: int):
         atual = int(r.artifact_version.rsplit("-", 1)[1])
         if versao != atual:
             raise HTTPException(status_code=410, detail=f"A versao {versao} foi substituida; a vigente e a {atual}.")
-        return JSONResponse(r.conteudo, headers={"X-Artifact-Version": r.artifact_version, "X-Artifact-Hash": r.hash_sha256})
+        return Response(
+            conteudo_canonico(r.conteudo), media_type="application/json",
+            headers={"X-Artifact-Version": r.artifact_version, "X-Artifact-Hash": hash_conteudo(r.conteudo)},
+        )

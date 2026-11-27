@@ -259,6 +259,10 @@ CLIPE = {"clip_id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "media_type": "CLIP"
          "start_at": AGORA, "end_at": "2026-10-30T13:50:48.274Z", "hash_sha256": "0" * 64}
 
 
+OUTRO = "4d5e6f7a-8b9c-4dae-8f01-2b3c4d5e6f70"
+NOVO = "5e6f7a8b-9cad-4ebf-8012-3c4d5e6f7a81"
+
+
 def test_clipe_vem_do_evento_do_s4_ou_da_consulta_e_clipe_inexistente_e_none():
     bus = BarramentoMemoria()
     s4 = S4ClientKafka(bus)
@@ -266,11 +270,11 @@ def test_clipe_vem_do_evento_do_s4_ou_da_consulta_e_clipe_inexistente_e_none():
     assert s4.obter_clipe(CLIPE["clip_id"]).media_uri == "s4://clips/c.mp4"
     n = len(bus.publicadas)
     bus.responder("ods.s4.clip.query", "ods.s4.clip.reply", lambda env: {"status": "OK", "clips": []})
-    assert s4.obter_clipe("outro") is None and len(bus.publicadas) == n + 1
-    bus.responder("ods.s4.clip.query", "ods.s4.clip.reply", lambda env: {"status": "OK", "clips": [{**CLIPE, "clip_id": "novo"}]})
-    assert s4.obter_clipe("novo").clip_id == "novo"
+    assert s4.obter_clipe(OUTRO) is None and len(bus.publicadas) == n + 1
+    bus.responder("ods.s4.clip.query", "ods.s4.clip.reply", lambda env: {"status": "OK", "clips": [{**CLIPE, "clip_id": NOVO}]})
+    assert s4.obter_clipe(NOVO).clip_id == NOVO
     bus.perder_proximas = 9
-    assert s4.obter_clipe("sem-resposta") is None  # S4 mudo: o historico segue sem a evidencia
+    assert s4.obter_clipe("6f7a8b9c-adbe-4fc0-8123-4d5e6f7a8b92") is None  # S4 mudo: o historico segue sem a evidencia
 
 
 def test_url_de_reproducao_usa_a_base_configurada(monkeypatch):
@@ -422,7 +426,7 @@ def test_kafka_usa_o_group_id_e_o_endereco_configurados_e_o_mapa_de_topicos(monk
         fabrica=(lambda conf: confs.append(conf) or FakeProducer(cluster, conf), lambda conf: confs.append(conf) or FakeConsumer(cluster, conf)),
     )
     monkeypatch.setattr(settings, "kafka_topic_map", json.dumps({"ods.artifact.published": "ods.registro.artefato_publicado"}))
-    bus.publicar(evento_servico("ods.artifact.published", {"x": 1}))
+    bus.publicar(evento_servico("ods.artifact.published", _descritor().model_dump(mode="json")))
     assert "ods.registro.artefato_publicado" in cluster.msgs
     assert confs[0]["bootstrap.servers"] == "outro-host:9093"
 
@@ -434,14 +438,14 @@ def test_kafka_publicar_com_erro_de_entrega_levanta_erro_do_barramento():
 
     bus = BarramentoKafka(bootstrap="x:1", fabrica=(lambda conf: Quebrado(FakeCluster(), conf), lambda conf: None))
     with pytest.raises(ErroDoBarramento, match="entrega recusada"):
-        bus.publicar(evento_servico("ods.artifact.published", {}))
+        bus.publicar(evento_servico("ods.artifact.published", _descritor().model_dump(mode="json")))
 
     class SemBiblioteca:
         def __call__(self, conf): raise RuntimeError("librdkafka ausente")
 
     bus2 = BarramentoKafka(bootstrap="x:1", fabrica=(SemBiblioteca(), None))
     with pytest.raises(ErroDoBarramento, match="falha ao publicar"):
-        bus2.publicar(evento_servico("ods.artifact.published", {}))
+        bus2.publicar(evento_servico("ods.artifact.published", _descritor().model_dump(mode="json")))
     assert bus2.saude().startswith("erro")
 
 
@@ -456,3 +460,79 @@ def test_modo_mock_nao_cria_barramento_e_kafka_cria_os_clientes_reais(monkeypatc
     from src.a5.integrations import _unicos
     monkeypatch.setattr(_unicos, "_instancias", {})
     assert isinstance(get_s3_client(), S3ClientKafka)
+
+
+# ---- contrato (ods-validator do TRA-2), reanuncio e registro ----------------------------
+
+def test_mensagem_fora_do_contrato_nao_e_publicada():
+    bus = BarramentoMemoria()
+    with pytest.raises(ErroDoBarramento, match="fora do contrato"):
+        bus.publicar(comando("ods.s3.alert_action.command", "S3", {"alert_id": "nao-e-uuid", "action": "ACKNOWLEDGE", "actor": "user:maria"}))
+    with pytest.raises(ErroDoBarramento, match="mute_until"):
+        bus.publicar(comando("ods.s3.alert_action.command", "S3", {"alert_id": ID, "action": "MUTE", "actor": "user:maria"}))
+    assert bus.publicadas == []
+
+
+def test_validacao_de_contrato_pode_ser_desligada(monkeypatch):
+    monkeypatch.setattr(settings, "validar_contratos", False)
+    bus = BarramentoMemoria()
+    bus.publicar(evento_servico("ods.artifact.published", {}))
+    assert len(bus.publicadas) == 1
+
+
+def test_mensagens_que_o_a5_publica_passam_no_ods_validator(monkeypatch):
+    """Envelope real do A5 (anuncio, comando de regras, acao e consulta ao S3) contra os JSON Schemas do b1."""
+    from ods_validator import Validator
+
+    from src.a5.integrations.contracts.envelope import consulta
+
+    val = Validator()
+    regras = ConteudoRegras(artifact_version="rules-a5-1", rules=[RegraS2(
+        rule_id="a5-z-capacete", zone_id="z", equipment_item="capacete", min_confidence=0.7, uncertain_below=0.85,
+        min_duration_ms=5000, debounce_ms=2000)])
+    for env in (
+        evento_servico("ods.artifact.published", _descritor("PPE_CATALOG").model_dump(mode="json")),
+        comando("ods.s2.rules.command", "S2", regras.model_dump(mode="json")),
+        comando("ods.s3.alert_action.command", "S3", {"alert_id": ID, "action": "MUTE", "actor": "user:maria",
+                                                       "mute_until": "2026-10-30T14:00:00.000Z"}),
+        consulta("ods.s3.alerts.query", "S3", {"state": "CREATED", "limit": 500}),
+        consulta("ods.s4.clip.query", "S4", {"clip_id": NOVO}),
+    ):
+        assert val.find_message_errors(json.loads(serializar(env))) == [], env.schema_name
+
+
+def test_componente_pode_ficar_em_mock_com_o_kafka_ligado(monkeypatch):
+    from src.a5.integrations import bus as modulo_bus
+
+    monkeypatch.setattr(settings, "bus", "kafka")
+    monkeypatch.setattr(settings, "s2_client", "mock")
+    assert modulo_bus.usa_kafka("i9") and modulo_bus.usa_kafka("s3") and not modulo_bus.usa_kafka("s2")
+
+
+def test_reanunciar_repete_a_versao_vigente_com_a_uri_atual_e_o_hash_do_registro(monkeypatch):
+    import hashlib
+
+    from src.a5.integrations import bus as modulo_bus
+    from src.a5.modules.publicacao.service import PublicacaoService
+
+    monkeypatch.setattr(settings, "registry_base_url", "registry://a5")
+    c = TestClient(app)
+    servico = PublicacaoService()
+    servico.sincronizar()
+    versao = next(a for a in servico.listar_publicados() if a["artifact_id"] == "ppe-a5")["artifact_version"]
+
+    bus = BarramentoMemoria()
+    monkeypatch.setattr(modulo_bus, "_barramento", bus)
+    monkeypatch.setattr(settings, "bus", "kafka")
+    monkeypatch.setattr(settings, "registry_base_url", "http://136.111.254.249:8095/registro")
+    r = servico.reanunciar()
+    assert versao in r["reanunciados"] and not r["erros"]
+    anuncio = next(m["payload"] for m in bus.publicadas if m["payload"]["artifact_id"] == "ppe-a5")
+    n = versao.rsplit("-", 1)[1]
+    assert anuncio["artifact_version"] == versao  # sem versao nova
+    assert anuncio["uri"] == f"http://136.111.254.249:8095/registro/ppe-a5/{n}"
+
+    corpo = c.get(f"/registro/ppe-a5/{n}")
+    assert corpo.status_code == 200
+    assert hashlib.sha256(corpo.content).hexdigest() == anuncio["hash_sha256"] == corpo.headers["x-artifact-hash"]
+    assert any(i["equipment_item"] == "capacete" for i in corpo.json()["items"])  # catalogo global inicial

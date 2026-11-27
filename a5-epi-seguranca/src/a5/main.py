@@ -1,5 +1,6 @@
 """Ponto de entrada do backend do A5 (FastAPI)."""
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -22,6 +23,22 @@ from src.a5.api import (
     zonas,
 )
 
+def _configurar_log() -> None:
+    """Logs do A5 (a5.*) no nivel de A5_LOG_LEVEL, visiveis em `docker compose logs backend`."""
+    from src.a5.config import settings
+
+    log = logging.getLogger("a5")
+    if not log.handlers:
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        log.addHandler(h)
+        log.propagate = False
+    log.setLevel(settings.log_level.upper())
+
+
+_configurar_log()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Cria as tabelas, garante o catalogo/usuarios iniciais e publica o que ainda nao foi enviado."""
@@ -34,22 +51,48 @@ async def lifespan(_: FastAPI):
     init_db()
     get_auth_service()
     bus = get_bus()
-    if bus is not None:
-        bus.iniciar()  # consumidor do Kafka (so com A5_BUS=kafka)
-    try:
-        PublicacaoService().sincronizar()
-    except ErroDoBarramento as exc:  # broker fora na partida: o A5 sobe e /integracoes/sincronizar tenta de novo
-        logging.getLogger("a5").error("nao foi possivel publicar na partida: %s", exc)
+    parar = threading.Event()
+    if bus is None:
+        PublicacaoService().sincronizar()  # mocks: imediato, nada a esperar
+    else:
+        bus.iniciar()  # consumidor do Kafka
+        # Com Kafka, publicar pode esperar reply (S2): roda em segundo plano para a API subir na hora.
+        threading.Thread(target=_publicacao_em_segundo_plano, args=(parar,), name="a5-publicacao", daemon=True).start()
     yield
+    parar.set()
     if bus is not None:
         bus.parar()
+
+
+def _publicacao_em_segundo_plano(parar: threading.Event) -> None:
+    """Partida com Kafka: publica o que mudou, reanuncia as versoes vigentes e, a cada A5_RESINCRONIZAR_S,
+    tenta de novo o que falhou (o que ja foi entregue nao e reenviado)."""
+    from src.a5.config import settings
+    from src.a5.modules.publicacao.service import PublicacaoService
+
+    log = logging.getLogger("a5.publicacao")
+    servico = PublicacaoService()
+    primeira = True
+    while not parar.is_set():
+        try:
+            r = servico.sincronizar()
+            if r["enviados"] or r["erros"]:
+                log.info("publicacao: enviados=%s erros=%s", r["enviados"], r["erros"])
+            if primeira and settings.reanunciar_na_partida:
+                log.info("reanuncio na partida: %s", servico.reanunciar())
+            primeira = False
+        except Exception:  # broker fora: tenta de novo no proximo ciclo
+            log.exception("falha ao publicar artefatos")
+        if settings.resincronizar_s <= 0:
+            return
+        parar.wait(settings.resincronizar_s)
 
 
 app = FastAPI(
     lifespan=lifespan,
     title="A5 · EPI - Segurança",
     description="Backend do componente A5 (Squad VER-3, ODS 2026/2 v6). "
-    "Componentes P6, S1, S2, I9, S3 e S4 estao mockados em src/a5/integrations/.",
+    "Com A5_BUS=kafka fala com S1, S2, I9, S3 e S4 pelo Kafka da nuvem; P6 e I3 sao mock.",
     version="0.1.0",
 )
 

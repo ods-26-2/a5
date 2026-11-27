@@ -10,10 +10,19 @@ Publicacao dos artefatos do A5 (arquitetura 6c): o que o A5 ENVIA aos outros com
 de EPIs) e so envia o que MUDOU desde o ultimo envio bem-sucedido (o ultimo envio fica na tabela
 `artefatos_publicados`). Por isso e seguro chamar depois de qualquer alteracao e tambem para
 tentar de novo apos uma falha: o que ja foi entregue nao e reenviado.
+
+`reanunciar()` repete no `ods.artifact.published` a versao vigente de cada artefato (mesma versao, uri atualizada
+para o A5_REGISTRY_BASE_URL atual). Roda na partida com Kafka: consumidor que subiu depois, ou um A5 que antes
+rodava com mocks, nao fica sem o anuncio.
+
+Hashes: a coluna `hash_sha256` da tabela guarda o hash da BASE (o que define se mudou); o `hash_sha256` do
+descritor e o SHA-256 dos bytes que GET /registro/<id>/<n> devolve (JSON canonico do conteudo), para o
+consumidor conferir o que baixou.
 """
 import hashlib
 import json
 import logging
+import threading
 from datetime import datetime, timezone
 
 from src.a5.config import settings
@@ -48,6 +57,18 @@ QUADRO_INTEIRO = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
 
 def _hash(obj) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def conteudo_canonico(conteudo) -> bytes:
+    """Bytes exatos servidos pelo registro: JSON UTF-8, chaves ordenadas, sem espacos."""
+    return json.dumps(conteudo, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8")
+
+
+def hash_conteudo(conteudo) -> str:
+    return hashlib.sha256(conteudo_canonico(conteudo)).hexdigest()
+
+
+_trava_sincronizacao = threading.RLock()  # partida, laco de reenvio e rotas da API nao publicam ao mesmo tempo
 
 
 class PublicacaoService:
@@ -175,10 +196,10 @@ class PublicacaoService:
             valid_from=datetime.now(timezone.utc),
         )
 
-    def _registrar(self, d: DescritorArtefato, destino: str, conteudo: dict) -> None:
+    def _registrar(self, d: DescritorArtefato, destino: str, conteudo: dict, hash_base: str) -> None:
         with sessao() as s:
             r = s.get(ArtefatoPublicadoRow, d.artifact_id) or ArtefatoPublicadoRow(artifact_id=d.artifact_id)
-            r.kind, r.destino, r.artifact_version, r.hash_sha256 = d.kind, destino, d.artifact_version, d.hash_sha256
+            r.kind, r.destino, r.artifact_version, r.hash_sha256 = d.kind, destino, d.artifact_version, hash_base
             r.publicado_em = d.valid_from
             r.descritor = d.model_dump(mode="json")
             r.conteudo = conteudo
@@ -188,6 +209,10 @@ class PublicacaoService:
 
     def sincronizar(self) -> dict:
         """Envia os artefatos que mudaram. Devolve {"enviados": [...], "erros": {artifact_id: msg}}."""
+        with _trava_sincronizacao:
+            return self._sincronizar()
+
+    def _sincronizar(self) -> dict:
         enviados: list[str] = []
         erros: dict[str, str] = {}
 
@@ -199,8 +224,10 @@ class PublicacaoService:
             try:
                 d = self._descritor(artifact_id, kind, h, base)
                 conteudo = montar(d)
+                servido = conteudo.model_dump(mode="json") if hasattr(conteudo, "model_dump") else conteudo
+                d.hash_sha256 = hash_conteudo(servido)  # o que o consumidor baixa do registro
                 enviar(d, conteudo)
-                self._registrar(d, destino, conteudo.model_dump(mode="json") if hasattr(conteudo, "model_dump") else conteudo)
+                self._registrar(d, destino, servido, h)
                 enviados.append(d.artifact_version)
             except Exception as exc:  # o proximo sincronizar() tenta de novo
                 log.warning("Falha ao enviar %s: %s", artifact_id, exc)
@@ -223,7 +250,18 @@ class PublicacaoService:
                 tentar(artifact_id, "ZONES", "S1", vazio.model_dump(mode="json"),
                        lambda d, c=vazio: c, lambda d, c: self._s1.publicar_zonas(d, c))
 
-        # RULES: o comando substitui tudo, entao vai sempre o conjunto completo. Conjunto vazio so e
+        # PPE_CATALOG
+        catalogo = self.montar_catalogo()
+        tentar("ppe-a5", "PPE_CATALOG", "I9", catalogo.model_dump(mode="json"),
+               lambda d: catalogo, lambda d, c: self._i9.publicar_catalogo(d, c))
+
+        # ROUTING
+        rotas = {"routes": SeveridadeService(publicacao=self).routes_6c()}
+        tentar("routing-a5", "ROUTING", "S3", rotas, lambda d: rotas,
+               lambda d, c: self._s3.publicar_routing(d.model_dump(mode="json"), c))
+
+        # RULES por ultimo: espera a reply do S2 (ate ~20 s se ele estiver fora) sem atrasar os outros.
+        # O comando substitui tudo, entao vai sempre o conjunto completo. Conjunto vazio so e
         # enviado se o S2 ja tinha regras (para apagar), nunca como primeiro envio.
         regras = self.montar_regras()
         ultimo = self._ultimo("rules-a5")
@@ -240,17 +278,36 @@ class PublicacaoService:
 
             tentar("rules-a5", "RULES", "S2", {"rules": base}, _montar, _enviar)
 
-        # PPE_CATALOG
-        catalogo = self.montar_catalogo()
-        tentar("ppe-a5", "PPE_CATALOG", "I9", catalogo.model_dump(mode="json"),
-               lambda d: catalogo, lambda d, c: self._i9.publicar_catalogo(d, c))
-
-        # ROUTING
-        rotas = {"routes": SeveridadeService(publicacao=self).routes_6c()}
-        tentar("routing-a5", "ROUTING", "S3", rotas, lambda d: rotas,
-               lambda d, c: self._s3.publicar_routing(d.model_dump(mode="json"), c))
-
         return {"enviados": enviados, "erros": erros}
+
+    def reanunciar(self) -> dict:
+        """Repete no barramento o anuncio da versao vigente de cada artefato ja entregue (sem nova versao).
+        Atualiza a `uri` se A5_REGISTRY_BASE_URL mudou e o hash para o do conteudo servido."""
+        from src.a5.integrations.bus import get_bus
+        from src.a5.integrations.kafka_clients import anunciar
+
+        bus = get_bus()
+        if bus is None:
+            return {"reanunciados": [], "erros": {}}
+        base = settings.registry_base_url.rstrip("/")
+        feitos: list[str] = []
+        erros: dict[str, str] = {}
+        with _trava_sincronizacao:
+            with sessao() as s:
+                linhas = s.query(ArtefatoPublicadoRow).order_by(ArtefatoPublicadoRow.kind, ArtefatoPublicadoRow.artifact_id).all()
+                for r in linhas:
+                    n = r.artifact_version.rsplit("-", 1)[1]
+                    d = DescritorArtefato(**{**r.descritor, "uri": f"{base}/{r.artifact_id}/{n}",
+                                             "hash_sha256": hash_conteudo(r.conteudo)})
+                    try:
+                        anunciar(bus, d)
+                    except Exception as exc:
+                        log.warning("Falha ao reanunciar %s: %s", r.artifact_id, exc)
+                        erros[r.artifact_id] = str(exc)
+                        continue
+                    r.descritor = d.model_dump(mode="json")
+                    feitos.append(r.artifact_version)
+        return {"reanunciados": feitos, "erros": erros}
 
     def listar_publicados(self) -> list[dict]:
         with sessao() as s:
