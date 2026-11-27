@@ -145,6 +145,9 @@ Observações do contrato que afetam o A5:
   são os do b1 (`schema`, `message_id`, `message_type`, `producer`, `payload`). `schema_version` e `published_at` são
   opcionais, como no contrato: o P6 não os envia.
 - `message_id` repetido é descartado (a entrega é pelo menos uma vez).
+- **Um único processo por `group.id`.** As replies (S2, S3, S4) chegam pelo grupo de consumo. Um segundo A5, ou um
+  script de teste, com o mesmo `group.id` divide as partições e "rouba" replies: o pedido do outro estoura o prazo.
+  Para testar fora da VM, use outro grupo (`A5_KAFKA_GROUP_ID=A5-backend-<seu-nome>`).
 - Pedido sem reply no prazo (`A5_KAFKA_REPLY_TIMEOUT_S`, 10 s) é reenviado **uma vez com o mesmo `message_id`**; depois
   a API responde 504. Com o broker fora, responde 503.
 - O `poll` é de 1 s, com espera de 1 s após erro de leitura. Tópico inexistente gera aviso uma vez só, sem laço apertado.
