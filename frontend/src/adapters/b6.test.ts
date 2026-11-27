@@ -33,6 +33,9 @@ describe('urlDoVideo', () => {
     expect(urlDoVideo('https://s4.real.com/e/1.mp4', 'demo.mp4')).toEqual({ src: 'https://s4.real.com/e/1.mp4', simulado: false });
     expect(urlDoVideo(null, 'demo.mp4')).toEqual({ src: null, simulado: false });
   });
+  it('referencia s4:// (S4 real sem endereco HTTP) nao vira video de demonstracao', () => {
+    expect(urlDoVideo('s4://clips/c.mp4', 'demo.mp4')).toEqual({ src: null, simulado: false, referenciaS4: 's4://clips/c.mp4' });
+  });
 });
 
 describe('poligonoUnico', () => {

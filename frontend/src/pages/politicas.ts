@@ -100,7 +100,7 @@ export function paginaPoliticas(root: HTMLElement): () => void {
     poly.setAttribute('points', pontosSvg(zona.poligono.length >= 3 ? zona.poligono : QUADRO_INTEIRO));
     svg.appendChild(poly);
     const hostPrevia = h('div', { class: 'zone-host mini' }, svg);
-    // Quadro da câmera (P6 mock) como fundo da prévia; se falhar, fica só o contorno.
+    // Quadro de referencia da camera (P6) como fundo da previa; se falhar, fica so o contorno.
     void (async () => {
       try {
         const cam = (await api.cameras()).find((c) => c.id === zona.camera_id);
@@ -132,7 +132,7 @@ export function paginaPoliticas(root: HTMLElement): () => void {
           })
           .catch((e) => { limpar(blocoEnvios); blocoEnvios.append(h('p', { class: 'erro' }, e instanceof Error ? e.message : String(e))); });
       },
-    }, h('summary', null, 'Ver o que foi enviado ao S1, S2 e I9 (simulado)'), blocoEnvios);
+    }, h('summary', null, 'Ver o que foi enviado ao S1, S2 e I9'), blocoEnvios);
 
     const titulo = vigente
       ? `Editando a partir da v${base?.versao}${base && base.versao !== vigente.versao ? ' (antiga)' : ''} · a próxima será v${vigente.versao + 1}`

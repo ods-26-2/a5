@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 from datetime import datetime, timezone
 
 from src.a5.config import settings
@@ -69,6 +70,13 @@ def hash_conteudo(conteudo) -> str:
 
 
 _trava_sincronizacao = threading.RLock()  # partida, laco de reenvio e rotas da API nao publicam ao mesmo tempo
+
+# RULES pelo Kafka espera a reply do S2 (ate ~20 s). Para a API nao travar, quem chama pela API so marca a RULES
+# como pendente e acorda o laco de segundo plano (main.py), que envia. Se o S2 nao responde, as tentativas seguintes
+# esperam cada vez mais (60 s, 120 s ... ate RULES_ESPERA_MAX_S) para nao encher o topico ods.s2.rules.command.
+acordar_publicacao = threading.Event()
+RULES_ESPERA_MAX_S = 900
+_rules_falhas = {"n": 0, "proxima": 0.0, "hash": None}
 
 
 class PublicacaoService:
@@ -207,14 +215,26 @@ class PublicacaoService:
 
     # ---- envio ------------------------------------------------------------------------
 
-    def sincronizar(self) -> dict:
-        """Envia os artefatos que mudaram. Devolve {"enviados": [...], "erros": {artifact_id: msg}}."""
-        with _trava_sincronizacao:
-            return self._sincronizar()
+    def _rules_pelo_kafka(self) -> bool:
+        from src.a5.integrations.kafka_clients import S2ClientKafka
 
-    def _sincronizar(self) -> dict:
+        return isinstance(self._s2, S2ClientKafka)
+
+    def sincronizar(self, incluir_regras: bool | None = None) -> dict:
+        """Envia os artefatos que mudaram. Devolve {"enviados": [...], "erros": {artifact_id: msg},
+        "pendentes": [...]}.
+
+        `incluir_regras=None` (rotas da API): com o S2 pelo Kafka, a RULES fica pendente e vai pelo laco de
+        segundo plano, sem a API esperar o S2; com mock, vai na hora. `True`: envia agora (laco de segundo plano)."""
+        if incluir_regras is None:
+            incluir_regras = not self._rules_pelo_kafka()
+        with _trava_sincronizacao:
+            return self._sincronizar(incluir_regras)
+
+    def _sincronizar(self, incluir_regras: bool = True) -> dict:
         enviados: list[str] = []
         erros: dict[str, str] = {}
+        pendentes: list[str] = []
 
         def tentar(artifact_id: str, kind: str, destino: str, base: dict, montar, enviar) -> None:
             h = _hash(base)
@@ -265,8 +285,17 @@ class PublicacaoService:
         # enviado se o S2 ja tinha regras (para apagar), nunca como primeiro envio.
         regras = self.montar_regras()
         ultimo = self._ultimo("rules-a5")
-        if regras or (ultimo is not None and ultimo.conteudo.get("rules")):
-            base = [r.model_dump(mode="json") for r in regras]
+        base = [r.model_dump(mode="json") for r in regras]
+        mudou = ultimo is None or ultimo.hash_sha256 != _hash({"rules": base})
+        if mudou and (regras or (ultimo is not None and ultimo.conteudo.get("rules"))):
+            h_rules = _hash({"rules": base})
+            if not incluir_regras:
+                pendentes.append("rules-a5")
+                acordar_publicacao.set()  # o laco de segundo plano envia ja
+            elif (self._rules_pelo_kafka() and _rules_falhas["hash"] == h_rules
+                  and time.monotonic() < _rules_falhas["proxima"]):
+                pendentes.append("rules-a5")  # S2 nao respondeu este mesmo conteudo ha pouco: espera o backoff
+                incluir_regras = False
 
             def _montar(d: DescritorArtefato):
                 return ConteudoRegras(artifact_version=d.artifact_version, rules=regras)
@@ -276,9 +305,17 @@ class PublicacaoService:
                 if reply.status != "OK":
                     raise RuntimeError(f"S2 recusou as regras: {reply.error_code}")
 
-            tentar("rules-a5", "RULES", "S2", {"rules": base}, _montar, _enviar)
+            if incluir_regras:
+                tentar("rules-a5", "RULES", "S2", {"rules": base}, _montar, _enviar)
+                if "rules-a5" in erros:
+                    n = _rules_falhas["n"] + 1 if _rules_falhas["hash"] == h_rules else 1
+                    espera = min(60 * 2 ** (n - 1), RULES_ESPERA_MAX_S)
+                    _rules_falhas.update(n=n, proxima=time.monotonic() + espera, hash=h_rules)
+                    log.warning("RULES sem resposta do S2 (%d tentativa(s)); proxima em %d s", n, espera)
+                else:
+                    _rules_falhas.update(n=0, proxima=0.0, hash=None)
 
-        return {"enviados": enviados, "erros": erros}
+        return {"enviados": enviados, "erros": erros, "pendentes": pendentes}
 
     def reanunciar(self) -> dict:
         """Repete no barramento o anuncio da versao vigente de cada artefato ja entregue (sem nova versao).

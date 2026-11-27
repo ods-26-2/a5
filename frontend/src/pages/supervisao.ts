@@ -157,9 +157,11 @@ export function paginaSupervisao(root: HTMLElement): () => void {
     limpar(painel);
 
     const host = h('div', { id: 'player-host' });
-    const { src, simulado } = urlDoVideo(o.evidencia_url, DEMO_VIDEO);
+    const { src, simulado, referenciaS4 } = urlDoVideo(o.evidencia_url, DEMO_VIDEO);
     append(painel, [
-      src ? host : h('div', { class: 'sem-video' }, 'Sem evidência de mídia para este alerta.'),
+      src ? host : h('div', { class: 'sem-video' }, referenciaS4
+        ? `Clipe registrado pelo S4 (${referenciaS4}). O S4 ainda não divulga um endereço HTTP para reprodução.`
+        : 'Sem evidência de mídia para este alerta.'),
       simulado && h('p', { class: 'aviso' }, 'Evidência simulada (S4 em mock): exibindo vídeo de demonstração.'),
       info,
     ]);

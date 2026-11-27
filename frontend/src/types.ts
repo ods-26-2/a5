@@ -15,7 +15,7 @@ export interface Zona {
   espaco_coordenadas?: 'imagem_normalizada'; // o editor B6 exporta coordenadas normalizadas [0,1]
 }
 
-/** Camera do P6 (mock). `disponivel: false` = ja pertence a uma zona ativa (`zona_id`). */
+/** Camera do P6 (fontes do Kafka, ou mock em desenvolvimento). `disponivel: false` = ja pertence a uma zona ativa (`zona_id`). */
 export interface Camera {
   id: string;
   nome: string;

@@ -93,7 +93,9 @@ export function paginaHistorico(root: HTMLElement): () => void {
   /** Link da evidência (S4). Com o S4 em mock a URL não existe, então só sinaliza. */
   function evidencia(url: string | null) {
     if (!url) return '—';
-    if (urlDoVideo(url, '').simulado) return h('span', { class: 'chip', title: url }, 'simulada');
+    const v = urlDoVideo(url, '');
+    if (v.simulado) return h('span', { class: 'chip', title: url }, 'simulada');
+    if (v.referenciaS4) return h('span', { class: 'chip', title: `${url} (sem endereço HTTP do S4)` }, 'clipe S4');
     return h('a', { href: url, target: '_blank', rel: 'noopener' }, 'abrir');
   }
 

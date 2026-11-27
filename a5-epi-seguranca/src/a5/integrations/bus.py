@@ -31,7 +31,9 @@ from src.a5.integrations.contracts.envelope import EnvelopeODS
 
 log = logging.getLogger("a5.bus")
 
-CAMPOS_OBRIGATORIOS = ("message_type", "message_id", "schema", "schema_version", "producer", "payload")
+# Campos de envelope exigidos pelos JSON Schemas do b1 (Especificacao 1.0). schema_version e published_at sao
+# opcionais no contrato: o P6, por exemplo, publica ods.session.started sem eles.
+CAMPOS_OBRIGATORIOS = ("message_type", "message_id", "schema", "producer", "payload")
 VERSAO_SUPORTADA = "1."
 _MICROS = re.compile(r"(T\d\d:\d\d:\d\d\.\d{3})\d{3}Z")
 
@@ -132,13 +134,11 @@ def validar_envelope(bruto: bytes | str, schemas_aceitos: set[str]) -> tuple[dic
     for campo in CAMPOS_OBRIGATORIOS:
         if campo not in env:
             return None, f"campo obrigatorio ausente: {campo}"
-    if "published_at" not in env and "occurred_at" not in env:
-        return None, "campo obrigatorio ausente: published_at"
     if env["message_type"] not in ("event", "command", "query", "reply"):
         return None, f"message_type invalido: {env['message_type']}"
     if env["schema"] not in schemas_aceitos:
         return None, f"schema inesperado: {env['schema']}"
-    if not str(env["schema_version"]).startswith(VERSAO_SUPORTADA):
+    if "schema_version" in env and not str(env["schema_version"]).startswith(VERSAO_SUPORTADA):
         return None, f"versao nao suportada: {env['schema_version']}"
     if not isinstance(env["payload"], dict):
         return None, "payload nao e um objeto"
@@ -416,7 +416,7 @@ class BarramentoKafka(_BarramentoBase):
 
 
 _barramento: Barramento | None = None
-_COMPONENTES = ("s1", "s2", "i9", "s3", "s4")
+_COMPONENTES = ("s1", "s2", "i9", "s3", "s4", "p6", "i3")
 
 
 def usa_kafka(componente: str) -> bool:

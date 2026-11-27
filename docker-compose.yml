@@ -32,6 +32,12 @@ services:
       A5_I9_CLIENT: ${A5_I9_CLIENT:-}
       A5_S3_CLIENT: ${A5_S3_CLIENT:-}
       A5_S4_CLIENT: ${A5_S4_CLIENT:-}
+      A5_P6_CLIENT: ${A5_P6_CLIENT:-}
+      A5_I3_CLIENT: ${A5_I3_CLIENT:-}
+      # Cameras fixas alem das descobertas no Kafka (ods.session.started): "id:Nome:LxA;..."
+      A5_P6_CAMERAS: ${A5_P6_CAMERAS:-}
+      # Reply da consulta de clipe (o S4 usa ods.s4.clip.query.reply; o b1 diz ods.s4.clip.reply)
+      A5_S4_CLIP_REPLY_SCHEMA: ${A5_S4_CLIP_REPLY_SCHEMA:-ods.s4.clip.query.reply}
       A5_VALIDAR_CONTRATOS: ${A5_VALIDAR_CONTRATOS:-true}
       A5_RESINCRONIZAR_S: ${A5_RESINCRONIZAR_S:-60}
       A5_EXIGIR_LOGIN: ${A5_EXIGIR_LOGIN:-false}

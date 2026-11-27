@@ -14,17 +14,16 @@ class Settings(BaseSettings):
     # Clientes dos componentes vizinhos. Vazio = segue A5_BUS; "kafka" ou "mock" forca um componente.
     # Saida: s1 (ZONES), s2 (RULES), i9 (PPE_CATALOG), s3 (ROUTING e acoes).
     # Entrada: s3 (alertas e historico), s4 (clipes), p6 (cameras e quadro), i3 (calibracao/homografia).
-    # P6 e I3 so tem mock.
     s1_client: str = ""
     s2_client: str = ""
     i9_client: str = ""
-    i3_client: str = "mock"
-    p6_client: str = "mock"
+    i3_client: str = ""  # vazio segue A5_BUS: com kafka, calibracoes reais de ods.i3.calibration
+    p6_client: str = ""  # vazio segue A5_BUS: com kafka, as cameras vem de ods.session.started / ods.p4.frame
     s3_client: str = ""
     s4_client: str = ""
 
     # Barramento (B3/B2): "mock" (padrao, tudo em memoria) ou "kafka" (clientes reais de S1, S2, I9, S3 e S4 pelo
-    # Kafka do projeto). P6 e I3 continuam mock. Ver docs/kafka.md.
+    # Kafka da nuvem), mais P6 (cameras) e I3 (calibracao) lidos do Kafka. Ver docs/kafka.md.
     bus: str = "mock"
     kafka_bootstrap: str = "34.66.235.91:9093"  # Kafka da nuvem (GCP), usado pelas camadas 2 a 4; A5_KAFKA_BOOTSTRAP
     kafka_group_id: str = "A5-backend"  # cada componente usa o seu group.id
@@ -46,6 +45,11 @@ class Settings(BaseSettings):
     registry_base_url: str = "registry://a5"
     # Como o front reproduz uma media_uri s4://... (o 6c nao define); vazio = URL de demonstracao
     s4_playback_base: str = ""
+
+    # Cameras fixas do P6 (alem das descobertas no Kafka): "id:Nome:LxA;id2:Nome 2:LxA". Ex.: "cam0:Camera 0:640x480"
+    p6_cameras: str = ""
+    # Com o P6 pelo Kafka, incluir tambem as cameras de demonstracao do mock (cam-galpao, cam-linha-1...)
+    p6_incluir_mock: bool = False
 
     # MUTE exige mute_until (6c): duracao padrao do silenciamento quando o usuario nao informa.
     silencio_padrao_minutos: int = 15

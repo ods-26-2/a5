@@ -83,7 +83,7 @@ def test_topico_e_o_schema_salvo_mapa_configurado(monkeypatch):
     (json.dumps({"message_type": "event", "message_id": "1", "schema": "ods.s3.alert", "schema_version": "2.0", "producer": "S3", "published_at": AGORA, "payload": {}}), "versao nao suportada"),
     (json.dumps({"message_type": "event", "message_id": "1", "schema": "ods.s3.alert", "schema_version": "1.0", "producer": "S3", "published_at": AGORA, "payload": []}), "payload nao e um objeto"),
     (json.dumps({"message_type": "reply", "message_id": "1", "schema": "ods.s3.alert.reply", "schema_version": "1.0", "producer": "S3", "published_at": AGORA, "payload": {}}), "sem correlation_id"),
-    (json.dumps({"message_type": "event", "message_id": "1", "schema": "ods.s3.alert", "schema_version": "1.0", "producer": "S3", "payload": {}}), "published_at"),
+    (json.dumps({"message_type": "event", "schema": "ods.s3.alert", "producer": "S3", "payload": {}}), "message_id"),
 ])
 def test_envelope_invalido_e_descartado_com_motivo(bruto, motivo):
     env, erro = validar_envelope(bruto, {"ods.s3.alert", "ods.s3.alert.reply"})
@@ -279,7 +279,7 @@ def test_clipe_vem_do_evento_do_s4_ou_da_consulta_e_clipe_inexistente_e_none():
 
 def test_url_de_reproducao_usa_a_base_configurada(monkeypatch):
     s4 = S4ClientKafka(BarramentoMemoria())
-    assert s4.url_de_reproducao("s4://clips/c.mp4") == "https://s4.mock.local/clips/c.mp4"
+    assert s4.url_de_reproducao("s4://clips/c.mp4") == "s4://clips/c.mp4"  # sem base: a referencia, sem video falso
     monkeypatch.setattr(settings, "s4_playback_base", "http://s4.lab:9000/media/")
     assert s4.url_de_reproducao("s4://clips/c.mp4") == "http://s4.lab:9000/media/clips/c.mp4"
 
@@ -545,3 +545,90 @@ def test_reply_do_s4_segue_o_schema_configurado(monkeypatch):
     s4 = S4ClientKafka(bus)
     bus.responder("ods.s4.clip.query", "ods.s4.clip.reply", lambda env: {"status": "OK", "clips": [{**CLIPE, "clip_id": NOVO}]})
     assert s4.obter_clipe(NOVO).clip_id == NOVO
+
+
+# ---- RULES com o S2 fora: a API nao espera e as tentativas nao enchem o topico ----------
+
+def test_rules_pelo_kafka_ficam_pendentes_na_api_e_o_backoff_segura_o_reenvio(monkeypatch):
+    from src.a5.modules.publicacao import service as pub
+
+    monkeypatch.setattr(pub, "_rules_falhas", {"n": 0, "proxima": 0.0, "hash": None})
+    bus = BarramentoMemoria()
+    bus.perder_proximas = 99  # S2 mudo
+    servico = pub.PublicacaoService(s2=S2ClientKafka(bus))
+    monkeypatch.setattr(servico, "montar_regras", lambda: _regras().rules)
+    comandos = lambda: [m for m in bus.publicadas if m["schema"] == "ods.s2.rules.command"]  # noqa: E731
+
+    pub.acordar_publicacao.clear()
+    r = servico.sincronizar()  # como numa rota da API
+    assert r["pendentes"] == ["rules-a5"] and "rules-a5" not in r["erros"] and comandos() == []
+    assert pub.acordar_publicacao.is_set()  # o laco de segundo plano foi acordado
+
+    r = servico.sincronizar(incluir_regras=True)  # laco de segundo plano: tenta e falha
+    assert "rules-a5" in r["erros"] and len(comandos()) == 2  # pedido + 1 reenvio com o mesmo message_id
+    assert comandos()[0]["message_id"] == comandos()[1]["message_id"]
+
+    r = servico.sincronizar(incluir_regras=True)  # logo depois: espera o backoff, nada sai
+    assert r["pendentes"] == ["rules-a5"] and len(comandos()) == 2
+
+    monkeypatch.setattr(pub, "_rules_falhas", {**pub._rules_falhas, "proxima": 0.0})  # passou o tempo
+    bus.perder_proximas = 0
+    bus.responder("ods.s2.rules.command", "ods.s2.rules.reply",
+                  lambda env: {"status": "OK", "applied_rule_ids": [x["rule_id"] for x in env["payload"]["rules"]]})
+    r = servico.sincronizar(incluir_regras=True)
+    assert "rules-a5-1" in r["enviados"] and pub._rules_falhas["n"] == 0
+    assert any(m["schema"] == "ods.artifact.published" and m["payload"]["kind"] == "RULES" for m in bus.publicadas)
+
+
+
+# ---- P6 e I3 reais (formatos vistos no Kafka da nuvem em 27/11/2026) --------------------
+
+def test_p6_pelo_kafka_lista_as_fontes_da_sessao_e_as_cameras_configuradas(monkeypatch):
+    from src.a5.integrations.kafka_clients import P6ClientKafka
+
+    monkeypatch.setattr(settings, "p6_cameras", "cam-fixa:Camera fixa:800x600;quebrada")
+    bus = BarramentoMemoria()
+    p6 = P6ClientKafka(bus)
+    bus.injetar("ods.session.started", {"mode": "REPLAY", "started_at": AGORA, "sources": ["cam0"],
+                                        "recording_id": "rec-001", "reason": "START"}, produtor="P6")
+    monkeypatch.setattr(p6, "_ler_cauda", lambda schema, n: [
+        {"source_id": "cam0", "payload": {"frame_index": 24, "image_width": 640, "image_height": 480}}
+    ] if schema == "ods.p4.frame" else [])
+    cams = {c.id: c for c in p6.listar_cameras()}
+    assert set(cams) == {"cam-fixa", "quebrada", "cam0"}  # nada do mock (cam-galpao...)
+    assert (cams["cam0"].largura, cams["cam0"].altura, cams["cam0"].fonte) == (640, 480, "p6-kafka")
+    assert (cams["cam-fixa"].largura, cams["cam-fixa"].altura) == (800, 600)
+    frame = p6.obter_frame("cam0")
+    assert frame.largura == 640 and b"REFERENCIA" in frame.conteudo
+    with pytest.raises(LookupError):
+        p6.obter_frame("cam-galpao")
+
+
+def test_i3_pelo_kafka_guarda_a_calibracao_mais_recente_por_camera():
+    from src.a5.integrations.kafka_clients import I3ClientKafka
+
+    bus = BarramentoMemoria()
+    i3 = I3ClientKafka(bus)
+    i3._historico_lido = True
+    H = [[-0.03, -0.04, 29.1], [-0.0005, 0.063, -37.6], [6.4e-05, -0.0049, 1.0]]
+
+    def cal(versao, valid_from):
+        return {"valid_from": valid_from, "image_width": 1280, "image_height": 720, "homography_px_to_m": H,
+                "reference_frame": {"space_id": "quadra-volei-fivb"}, "intrinsics": {}, "distortion": []}
+
+    bus.injetar("ods.i3.calibration", cal("2", "2026-11-25T23:18:41.799Z"), produtor="I3",
+                source_id="INV1", artifact_version="cal-INV1-2")
+    bus.injetar("ods.i3.calibration", cal("1", "2026-11-24T00:00:00.000Z"), produtor="I3",
+                source_id="INV1", artifact_version="cal-INV1-1")  # mais antiga chegando depois: ignorada
+    c = i3.obter_calibracao("INV1")
+    assert c.artifact_version == "cal-INV1-2" and c.space_id == "quadra-volei-fivb" and c.image_width == 1280
+    assert i3.obter_calibracao("cam0") is None  # sem calibracao: zonas em PIXELS
+
+
+
+def test_envelope_sem_schema_version_e_published_at_e_aceito_como_no_b1():
+    """O P6 publica ods.session.started so com os campos exigidos pelo contrato b1."""
+    bruto = json.dumps({"schema": "ods.session.started", "message_id": "5a19f6ae-8dc1-4b69-b093-9c7bafdb5e89",
+                        "message_type": "event", "producer": "P6", "payload": {"sources": ["cam0"]}})
+    env, motivo = validar_envelope(bruto, {"ods.session.started"})
+    assert motivo is None and env["payload"]["sources"] == ["cam0"]

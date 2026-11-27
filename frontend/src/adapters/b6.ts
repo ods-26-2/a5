@@ -31,8 +31,10 @@ export function timelineDaOcorrencia(o: Ocorrencia): FrameIntervalMetadata[] {
 }
 
 /** A URL mock do S4 (https://s4.mock.local/...) nao resolve; usa um video de demonstracao. */
-export function urlDoVideo(url: string | null, demo: string): { src: string | null; simulado: boolean } {
+export function urlDoVideo(url: string | null, demo: string): { src: string | null; simulado: boolean; referenciaS4?: string } {
   if (!url) return { src: null, simulado: false };
+  // Referencia do S4 sem endereco HTTP (o 6c nao define a reproducao): o clipe existe, mas nao ha o que tocar.
+  if (url.startsWith('s4://')) return { src: null, simulado: false, referenciaS4: url };
   try {
     if (new URL(url).hostname.endsWith('.mock.local')) return { src: demo, simulado: true };
   } catch { /* URL relativa ou invalida: usa como veio */ }

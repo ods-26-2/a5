@@ -37,7 +37,7 @@ assert c.get('/zonas', headers=h).json()[0]['camera_id'] == 'cam-doca'
 arts = {a['kind'] for a in c.get('/integracoes/artefatos', headers=h).json()}
 assert arts == {'ZONES', 'RULES', 'PPE_CATALOG', 'ROUTING'}, arts
 # nada mudou: reiniciar nao reenvia o que ja foi entregue
-assert c.post('/integracoes/sincronizar', headers=h).json() == {'enviados': [], 'erros': {}}
+assert c.post('/integracoes/sincronizar', headers=h).json() == {'enviados': [], 'erros': {}, 'pendentes': []}
 """
 
 

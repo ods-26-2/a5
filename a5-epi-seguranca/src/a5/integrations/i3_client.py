@@ -7,7 +7,8 @@ Contrato 6c: artefato CALIBRATION (dono I3), um por camera, `artifact_id = cal-<
 `image_width/height` (resolucao para a qual vale) e `reference_frame.space_id`. A homografia so
 vale para pontos NO CHAO; o A5 projeta so o poligono da zona (area no chao).
 
->>> MOCK: le mocks/fixtures/i3_calibracoes.json (algumas cameras ficam sem calibracao de proposito).
+Com Kafka: I3ClientKafka (kafka_clients.py) le ods.i3.calibration.
+>>> Sem Kafka, MOCK: le mocks/fixtures/i3_calibracoes.json (algumas cameras ficam sem calibracao de proposito).
     O 6c nao lista o A5 entre os consumidores de CALIBRATION (so S1, S5, I9, A4, A8): a pergunta ao
     I3/B5 esta em docs/contratos.md. <<<
 """
@@ -61,5 +62,12 @@ _client_singleton = I3ClientMock()
 
 
 def get_i3_client() -> I3Client:
-    # TODO: quando existir I3ClientReal (artefato CALIBRATION no registro de B5), escolher aqui
+    """Com o I3 pelo Kafka (A5_BUS=kafka ou A5_I3_CLIENT=kafka): calibracoes reais de ods.i3.calibration."""
+    from src.a5.integrations._unicos import unico
+    from src.a5.integrations.bus import get_bus, usa_kafka
+
+    if usa_kafka("i3"):
+        from src.a5.integrations.kafka_clients import I3ClientKafka
+
+        return unico("i3", lambda: I3ClientKafka(get_bus()))
     return _client_singleton

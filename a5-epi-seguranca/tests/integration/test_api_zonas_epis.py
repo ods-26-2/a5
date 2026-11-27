@@ -113,7 +113,7 @@ def test_artefatos_publicados_pela_api():
     cat = arts["PPE_CATALOG:I9"]["conteudo"]
     assert cat["required"] == [{"zone_id": "z-doc", "items": ["capacete", "luvas"]}]
     assert arts["ROUTING:S3"]["descritor"]["owner"] == "A5"
-    assert client.post("/integracoes/sincronizar").json() == {"enviados": [], "erros": {}}  # nada mudou
+    assert client.post("/integracoes/sincronizar").json() == {"enviados": [], "erros": {}, "pendentes": []}  # nada mudou
     assert client.get("/politica/zonas/z-doc/documento-i1").status_code == 404  # I1 saiu do caminho
 
 

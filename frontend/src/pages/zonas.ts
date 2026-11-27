@@ -224,7 +224,7 @@ export function paginaZonas(root: HTMLElement): () => void {
 
       h('h3', null, 'Área monitorada no quadro da câmera'),
       h('p', { class: 'meta' },
-        'O quadro vem do P6 (simulado por enquanto). Desenhe a área onde a política vale ou use o quadro inteiro. ',
+        'As câmeras são as fontes reais anunciadas pelo P6 no Kafka. O P6 não fornece um quadro parado, então o fundo é uma referência no tamanho real da câmera. Desenhe a área onde a política vale ou use o quadro inteiro. ',
         'Clique para marcar os pontos e termine com "Fechar área". Depois dá para arrastar pontos ou a área inteira, criar um ponto clicando numa aresta e apagar com o botão direito. ',
         pol && editavel ? 'Mudar a área gera automaticamente uma nova versão da política.' : ''),
       editavel && h('div', { class: 'acoes' }, radio('area', 'Desenhar a área'), radio('inteiro', 'Quadro inteiro')),

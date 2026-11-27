@@ -60,6 +60,9 @@ async def lifespan(_: FastAPI):
         threading.Thread(target=_publicacao_em_segundo_plano, args=(parar,), name="a5-publicacao", daemon=True).start()
     yield
     parar.set()
+    from src.a5.modules.publicacao.service import acordar_publicacao
+
+    acordar_publicacao.set()  # tira o laco de segundo plano da espera
     if bus is not None:
         bus.parar()
 
@@ -70,22 +73,24 @@ def _publicacao_em_segundo_plano(parar: threading.Event) -> None:
     from src.a5.config import settings
     from src.a5.modules.publicacao.service import PublicacaoService
 
+    from src.a5.modules.publicacao.service import acordar_publicacao
+
     log = logging.getLogger("a5.publicacao")
     servico = PublicacaoService()
     primeira = True
     while not parar.is_set():
+        acordar_publicacao.clear()
         try:
-            r = servico.sincronizar()
+            r = servico.sincronizar(incluir_regras=True)
             if r["enviados"] or r["erros"]:
-                log.info("publicacao: enviados=%s erros=%s", r["enviados"], r["erros"])
+                log.info("publicacao: enviados=%s erros=%s pendentes=%s", r["enviados"], r["erros"], r["pendentes"])
             if primeira and settings.reanunciar_na_partida:
                 log.info("reanuncio na partida: %s", servico.reanunciar())
             primeira = False
         except Exception:  # broker fora: tenta de novo no proximo ciclo
             log.exception("falha ao publicar artefatos")
-        if settings.resincronizar_s <= 0:
-            return
-        parar.wait(settings.resincronizar_s)
+        # Dorme ate o proximo ciclo ou ate uma rota da API pedir (ex.: politica salva com RULES pendente).
+        acordar_publicacao.wait(settings.resincronizar_s if settings.resincronizar_s > 0 else None)
 
 
 app = FastAPI(

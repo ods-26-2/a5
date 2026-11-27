@@ -37,6 +37,7 @@ def test_subida_da_aplicacao_publica_o_que_falta():
 
 
 def test_banco_postgres_usa_psycopg_e_o_pooler_6543_desliga_prepared_statements():
+    pytest.importorskip("psycopg", reason="driver do Postgres nao instalado (vem no requirements/Docker)")
     e = _criar_engine("postgresql://u:p@db.exemplo.supabase.co:5432/postgres")
     assert e.dialect.driver == "psycopg" and e.url.port == 5432
     pooler = _criar_engine("postgres://u:p@aws-0-sa.pooler.supabase.com:6543/postgres")

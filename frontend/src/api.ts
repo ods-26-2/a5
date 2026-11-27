@@ -101,7 +101,7 @@ export const api = {
   criarUsuario: (u: NovoUsuario) => post<Usuario>('/usuarios', u),
   atualizarUsuario: (id: string, d: AtualizarUsuario) => patch<Usuario>(`/usuarios/${enc(id)}`, d),
 
-  // --- cameras (P6, mock) ---
+  // --- cameras (P6: fontes reais do Kafka; mock so em desenvolvimento) ---
   cameras: (somenteLivres = false) => request<Camera[]>(`/cameras${somenteLivres ? '?somente_livres=true' : ''}`),
   /** Quadro da camera como URL local (blob): um <img>/CSS nao envia o token, entao baixamos com ele. */
   quadroDaCamera: async (id: string): Promise<string> =>

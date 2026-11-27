@@ -14,16 +14,18 @@ def check_dependencies() -> dict:
         status["s3"] = f"erro: {exc}"
 
     try:
-        get_p6_client().listar_cameras()
-        status["p6"] = "ok (mock)"
+        p6 = get_p6_client()
+        n = len(p6.listar_cameras())
+        status["p6"] = f"ok ({'kafka' if type(p6).__name__ == 'P6ClientKafka' else 'mock'}, {n} camera(s))"
     except Exception as exc:  # pragma: no cover
         status["p6"] = f"erro: {exc}"
 
     try:
         from src.a5.integrations.i3_client import get_i3_client
 
-        get_i3_client().obter_calibracao("cam-galpao")
-        status["i3"] = "ok (mock)"
+        i3 = get_i3_client()
+        i3.obter_calibracao("cam-galpao")
+        status["i3"] = f"ok ({'kafka' if type(i3).__name__ == 'I3ClientKafka' else 'mock'})"
     except Exception as exc:  # pragma: no cover
         status["i3"] = f"erro: {exc}"
 

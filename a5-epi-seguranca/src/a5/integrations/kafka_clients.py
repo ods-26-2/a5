@@ -7,6 +7,7 @@ Quem manda o que (6c e contrato do S3 de 30/10):
   A5 -> S3      ods.s3.alert_action.command     <- ods.s3.alert_action.reply
   A5 -> S3      ods.s3.alerts.query             <- ods.s3.alerts.reply (paginado por next_from_at)
   S3 -> A5      ods.s3.alert                    (criacao e cada mudanca de estado; atualiza por alert_id)
+  P6 -> A5      ods.session.started (sources) e ods.p4.frame (resolucao): cameras reais para o cadastro de zonas
   A5 -> S4      ods.s4.clip.query               <- ods.s4.clip.query.reply (A5_S4_CLIP_REPLY_SCHEMA);  S4 -> A5  ods.s4.clip
 
 O conteudo dos artefatos nao viaja no anuncio: o consumidor le pela `uri` do descritor. Como nao existe o registro
@@ -19,7 +20,7 @@ from datetime import datetime
 from pydantic import ValidationError
 
 from src.a5.config import settings
-from src.a5.integrations.bus import Barramento, ErroDoBarramento
+from src.a5.integrations.bus import Barramento, BarramentoKafka, ErroDoBarramento, topico_de, validar_envelope
 from src.a5.integrations.contracts.artefatos import (
     ConteudoPpeCatalog,
     ConteudoRegras,
@@ -29,11 +30,13 @@ from src.a5.integrations.contracts.artefatos import (
 )
 from src.a5.integrations.contracts.envelope import comando, consulta, evento_servico
 from src.a5.integrations.contracts.ods import AcaoAlertaS3, AlertaS3Payload, ClipeS4, ErroReply, ReplyAcaoS3
+from src.a5.integrations.i3_client import CalibracaoI3, I3Client
 from src.a5.integrations.i9_client import I9Client
+from src.a5.integrations.p6_client import CameraP6, FrameP6, P6Client, _quadro_svg
 from src.a5.integrations.s1_client import S1Client
 from src.a5.integrations.s2_client import S2Client
 from src.a5.integrations.s3_client import S3Client
-from src.a5.integrations.s4_client import S4Client, S4ClientMock
+from src.a5.integrations.s4_client import S4Client
 
 log = logging.getLogger("a5.kafka")
 
@@ -194,6 +197,173 @@ class S4ClientKafka(S4Client):
         return clipe
 
     def url_de_reproducao(self, media_uri: str) -> str:
+        """Com A5_S4_PLAYBACK_BASE, s4://... vira um endereco HTTP. Sem isso devolve a propria referencia (s4://...):
+        o 6c nao define como reproduzir e o front mostra que o clipe existe, sem video de demonstracao."""
         if settings.s4_playback_base:
             return media_uri.replace("s4://", settings.s4_playback_base.rstrip("/") + "/", 1)
-        return S4ClientMock().url_de_reproducao(media_uri)
+        return media_uri
+
+
+def ler_cauda(bus: Barramento, schema: str, n: int) -> list[dict]:
+    """Ultimas `n` mensagens de um topico, validadas, sem grupo de consumo (nao mexe nos offsets do A5). Serve para
+    recuperar o que foi publicado antes do A5 subir (cameras do P6, calibracoes do I3). Fora do Kafka: []."""
+    if not isinstance(bus, BarramentoKafka):
+        return []
+    try:
+        from confluent_kafka import Consumer, TopicPartition
+    except ImportError:
+        return []
+    topico = topico_de(schema)
+    c = Consumer({"bootstrap.servers": settings.kafka_bootstrap, "group.id": f"{settings.kafka_group_id}-leitura",
+                  "enable.auto.commit": False})
+    lidas: list[dict] = []
+    try:
+        md = c.list_topics(topico, timeout=5)
+        if topico not in md.topics or md.topics[topico].error is not None:
+            return []
+        for part in md.topics[topico].partitions:
+            lo, hi = c.get_watermark_offsets(TopicPartition(topico, part), timeout=5)
+            inicio = max(lo, hi - n)
+            if hi <= inicio:
+                continue
+            c.assign([TopicPartition(topico, part, inicio)])
+            for _ in range(hi - inicio):
+                msg = c.poll(3.0)
+                if msg is None:
+                    break
+                if msg.error():
+                    continue
+                env, _motivo = validar_envelope(msg.value(), {schema})
+                if env is not None:
+                    lidas.append(env)
+    except Exception as exc:  # broker fora: segue com o que ja sabe
+        log.warning("nao foi possivel ler %s: %s", topico, exc)
+    finally:
+        c.close()
+    return lidas
+
+
+class P6ClientKafka(P6Client):
+    """Cameras reais do P6 pelo Kafka (o 6c nao tem uma consulta de "lista de cameras").
+
+    - fontes: `sources` de `ods.session.started` (o P6 publica a cada sessao LIVE/REPLAY);
+    - resolucao: `image_width`/`image_height` de `ods.p4.frame` da fonte. O fluxo de quadros NAO e consumido
+      continuamente (pesado para a VM): so a cauda do topico e lida quando aparece fonte nova;
+    - mais as cameras fixas de A5_P6_CAMERAS ("id:Nome:LxA;...") e, se A5_P6_INCLUIR_MOCK=true, as de demonstracao.
+
+    Quadro parado: o 6c nao define (o video vai por canal proprio), entao a imagem de fundo e uma referencia
+    desenhada no tamanho real da camera. Ver docs/contratos.md."""
+
+    RESOLUCAO_PADRAO = (1280, 720)
+    CAUDA_SESSOES = 50
+    CAUDA_QUADROS = 300
+
+    def __init__(self, bus: Barramento):
+        self._bus = bus
+        self._trava = threading.Lock()
+        self._cameras: dict[str, CameraP6] = {}
+        self._sem_resolucao: set[str] = set()
+        self._historico_lido = False
+        for item in filter(None, (p.strip() for p in settings.p6_cameras.split(";"))):
+            try:
+                cid, nome, tam = (item.split(":") + ["", ""])[:3]
+                largura, altura = (int(v) for v in tam.lower().split("x")) if tam else self.RESOLUCAO_PADRAO
+                self._cameras[cid] = CameraP6(id=cid, nome=nome or cid, largura=largura, altura=altura, fonte="config")
+            except ValueError:
+                log.error("A5_P6_CAMERAS: item invalido %r (use id:Nome:LxA)", item)
+        bus.assinar("ods.session.started", self._ao_iniciar_sessao)
+
+    # ---- fontes ----
+    def _registrar_fontes(self, fontes) -> None:
+        with self._trava:
+            for cid in fontes or []:
+                if isinstance(cid, str) and cid and cid not in self._cameras:
+                    largura, altura = self.RESOLUCAO_PADRAO
+                    self._cameras[cid] = CameraP6(id=cid, nome=f"{cid} (P6)", largura=largura, altura=altura, fonte="p6-kafka")
+                    self._sem_resolucao.add(cid)
+
+    def _ao_iniciar_sessao(self, env: dict) -> None:
+        self._registrar_fontes(env["payload"].get("sources"))
+
+    def _aplicar_quadros(self, envelopes: list[dict]) -> None:
+        with self._trava:
+            for env in envelopes:
+                cid, p = env.get("source_id"), env["payload"]
+                if cid in self._cameras and cid in self._sem_resolucao and p.get("image_width") and p.get("image_height"):
+                    cam = self._cameras[cid]
+                    self._cameras[cid] = cam.model_copy(update={"largura": int(p["image_width"]), "altura": int(p["image_height"])})
+                    self._sem_resolucao.discard(cid)
+
+    def _ler_cauda(self, schema: str, n: int) -> list[dict]:
+        return ler_cauda(self._bus, schema, n)
+
+    def _atualizar(self) -> None:
+        if not self._historico_lido:
+            self._historico_lido = True
+            for env in self._ler_cauda("ods.session.started", self.CAUDA_SESSOES):
+                self._ao_iniciar_sessao(env)
+        if self._sem_resolucao:
+            self._aplicar_quadros(self._ler_cauda("ods.p4.frame", self.CAUDA_QUADROS))
+
+    # ---- P6Client ----
+    def listar_cameras(self) -> list[CameraP6]:
+        self._atualizar()
+        from src.a5.integrations.p6_client import _CAMERAS_MOCK
+
+        with self._trava:
+            reais = [c.model_copy() for c in self._cameras.values()]
+        if settings.p6_incluir_mock:
+            reais += [c.model_copy() for c in _CAMERAS_MOCK if c.id not in self._cameras]
+        return reais
+
+    def obter_frame(self, camera_id: str) -> FrameP6:
+        cameras = self.listar_cameras()
+        for indice, camera in enumerate(cameras):
+            if camera.id == camera_id:
+                rotulo = ("QUADRO SIMULADO (P6 mock)" if camera.fonte == "p6-mock"
+                          else "REFERENCIA: o P6 nao fornece quadro parado (6c)")
+                return FrameP6(camera_id=camera.id, content_type="image/svg+xml", conteudo=_quadro_svg(camera, indice, rotulo),
+                               largura=camera.largura, altura=camera.altura)
+        raise LookupError(f"Camera '{camera_id}' nao existe no P6.")
+
+
+class I3ClientKafka(I3Client):
+    """Calibracoes reais do I3 (`ods.i3.calibration`): homografia pixel -> metros por camera (`source_id`).
+
+    Guarda a ultima de cada camera (a de `valid_from` mais recente). As que sairam antes do A5 subir vem da cauda
+    do topico; as novas chegam pela assinatura. Camera sem calibracao: None (as zonas dela vao ao S1 em PIXELS)."""
+
+    CAUDA = 200
+
+    def __init__(self, bus: Barramento):
+        self._bus = bus
+        self._trava = threading.Lock()
+        self._por_camera: dict[str, CalibracaoI3] = {}
+        self._historico_lido = False
+        bus.assinar("ods.i3.calibration", self._ao_receber)
+
+    def _ao_receber(self, env: dict) -> None:
+        p = env["payload"]
+        try:
+            cal = CalibracaoI3(
+                source_id=env.get("source_id") or p["source_id"],
+                artifact_version=env.get("artifact_version") or p.get("artifact_version") or "",
+                valid_from=p.get("valid_from") or env.get("published_at"),
+                image_width=p["image_width"], image_height=p["image_height"],
+                homography_px_to_m=p["homography_px_to_m"], space_id=p["reference_frame"]["space_id"],
+            )
+        except (KeyError, TypeError, ValidationError) as exc:
+            log.warning("ods.i3.calibration descartado: fora do esperado (%s)", exc)
+            return
+        with self._trava:
+            atual = self._por_camera.get(cal.source_id)
+            if atual is None or cal.valid_from >= atual.valid_from:
+                self._por_camera[cal.source_id] = cal
+
+    def obter_calibracao(self, camera_id: str) -> CalibracaoI3 | None:
+        if not self._historico_lido:
+            self._historico_lido = True
+            for env in ler_cauda(self._bus, "ods.i3.calibration", self.CAUDA):
+                self._ao_receber(env)
+        with self._trava:
+            return self._por_camera.get(camera_id)

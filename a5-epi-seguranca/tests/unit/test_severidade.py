@@ -28,7 +28,7 @@ def test_alterar_a_severidade_reenvia_o_routing_ao_s3():
     assert (enviado["severity"], enviado["channels"]) == ("MEDIUM", ["SCREEN", "PUSH"])
     assert enviado["event_type"] == "PPE_NON_COMPLIANT" and enviado["capture"] is True
     # mesmo conteudo de novo: nada a reenviar
-    assert client.post("/integracoes/sincronizar").json() == {"enviados": [], "erros": {}}
+    assert client.post("/integracoes/sincronizar").json() == {"enviados": [], "erros": {}, "pendentes": []}
 
 
 def test_incluir_duvida_muda_o_min_status_da_unica_rota():

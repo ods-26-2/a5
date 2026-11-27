@@ -62,7 +62,7 @@ _CAMERAS_MOCK = [
 ]
 
 
-def _quadro_svg(camera: CameraP6, indice: int) -> bytes:
+def _quadro_svg(camera: CameraP6, indice: int, rotulo: str = "QUADRO SIMULADO (P6 mock)") -> bytes:
     """Cena industrial simulada, so para o supervisor ter referencia visual ao desenhar."""
     w, h = camera.largura, camera.altura
     # Deslocamentos diferentes por camera para as imagens nao serem identicas.
@@ -96,7 +96,7 @@ def _quadro_svg(camera: CameraP6, indice: int) -> bytes:
         f'{maquinas}{pessoas}'
         f'<rect x="24" y="24" width="{min(w - 48, 640)}" height="64" rx="10" fill="#000" opacity=".55"/>'
         f'<text x="44" y="54" font-family="monospace" font-size="24" fill="#f8fafc">{camera.id} · {camera.largura}x{camera.altura}</text>'
-        f'<text x="44" y="80" font-family="monospace" font-size="18" fill="#facc15">QUADRO SIMULADO (P6 mock)</text>'
+        f'<text x="44" y="80" font-family="monospace" font-size="18" fill="#facc15">{rotulo}</text>'
         f'</svg>'
     )
     return svg.encode("utf-8")
@@ -125,5 +125,13 @@ _client_singleton = P6ClientMock()
 
 
 def get_p6_client() -> P6Client:
-    # TODO: quando existir P6ClientReal, escolher aqui com base em settings.p6_client
+    """Com o P6 pelo Kafka (A5_BUS=kafka ou A5_P6_CLIENT=kafka), as cameras sao as fontes reais anunciadas pelo P6;
+    senao, o mock."""
+    from src.a5.integrations._unicos import unico
+    from src.a5.integrations.bus import get_bus, usa_kafka
+
+    if usa_kafka("p6"):
+        from src.a5.integrations.kafka_clients import P6ClientKafka
+
+        return unico("p6", lambda: P6ClientKafka(get_bus()))
     return _client_singleton
