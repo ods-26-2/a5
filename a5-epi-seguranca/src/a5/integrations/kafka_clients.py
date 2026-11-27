@@ -7,7 +7,7 @@ Quem manda o que (6c e contrato do S3 de 30/10):
   A5 -> S3      ods.s3.alert_action.command     <- ods.s3.alert_action.reply
   A5 -> S3      ods.s3.alerts.query             <- ods.s3.alerts.reply (paginado por next_from_at)
   S3 -> A5      ods.s3.alert                    (criacao e cada mudanca de estado; atualiza por alert_id)
-  A5 -> S4      ods.s4.clip.query               <- ods.s4.clip.reply;  S4 -> A5  ods.s4.clip
+  A5 -> S4      ods.s4.clip.query               <- ods.s4.clip.query.reply (A5_S4_CLIP_REPLY_SCHEMA);  S4 -> A5  ods.s4.clip
 
 O conteudo dos artefatos nao viaja no anuncio: o consumidor le pela `uri` do descritor. Como nao existe o registro
 de B5, o A5 serve o conteudo em GET /registro/<artifact_id>/<n> (defina A5_REGISTRY_BASE_URL com o endereco publico).
@@ -179,7 +179,9 @@ class S4ClientKafka(S4Client):
             if clip_id in self._clipes:
                 return self._clipes[clip_id]
         try:
-            reply = self._bus.requisitar(consulta("ods.s4.clip.query", "S4", {"clip_id": clip_id}), "ods.s4.clip.reply")["payload"]
+            reply = self._bus.requisitar(
+                consulta("ods.s4.clip.query", "S4", {"clip_id": clip_id}), settings.s4_clip_reply_schema,
+            )["payload"]
         except ErroDoBarramento as exc:  # sem evidencia nao derruba a tela de historico
             log.warning("clipe %s indisponivel: %s", clip_id, exc)
             return None

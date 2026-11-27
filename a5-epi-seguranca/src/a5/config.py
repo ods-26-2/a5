@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     kafka_group_id: str = "A5-backend"  # cada componente usa o seu group.id
     kafka_topic_map: str = ""  # JSON {"<schema>": "<topico>"}; vazio = topico igual ao schema (6c: um topico por schema)
     kafka_reply_timeout_s: float = 10.0
+    # Schema (= topico) da reply de ods.s4.clip.query. O contrato do b1 diz ods.s4.clip.reply, mas o S4 no ar
+    # (27/11/2026) responde em ods.s4.clip.query.reply. Se o S4 alinhar ao contrato: A5_S4_CLIP_REPLY_SCHEMA=ods.s4.clip.reply
+    s4_clip_reply_schema: str = "ods.s4.clip.query.reply"
     kafka_envelope_occurred_at: bool = False  # True: envia tambem `occurred_at` (= published_at), como no guia do Kafka
     # Valida cada mensagem com o ods-validator (TRA-2) antes de publicar; fora do contrato nao sai.
     validar_contratos: bool = True

@@ -38,7 +38,7 @@ continuam mock.** Para manter um componente em mock com o Kafka ligado, use `A5_
 | `ods.i9.ppe_compliance` | I9 publicando com `catalog_version: null` (sem o PPE_CATALOG do A5) |
 | `ods.s4.clip` | S4 publicando clipes |
 | `ods.s2.rules.command` / `.reply` | tópicos existem, **sem mensagens**: o S2 ainda não responde |
-| `ods.s4.clip.query` / `.reply` | **não existem** no broker; a consulta de clipe só funciona quando o S4 criar |
+| `ods.s4.clip.query` / `ods.s4.clip.query.reply` | **S4 responde** (criados em 27/11). A reply usa `ods.s4.clip.query.reply`, não o `ods.s4.clip.reply` do b1; o A5 segue o S4 (`A5_S4_CLIP_REPLY_SCHEMA`) |
 
 ## O que o A5 publica e consome
 
@@ -49,7 +49,7 @@ continuam mock.** Para manter um componente em mock com o Kafka ligado, use `A5_
 | `ods.s3.alert_action.command` | A5 → S3 | reply `ods.s3.alert_action.reply`; chave de partição = `alert_id` |
 | `ods.s3.alerts.query` | A5 → S3 | reply `ods.s3.alerts.reply`, paginada por `next_from_at` |
 | `ods.s3.alert` | S3 → A5 | atualiza o alerta pelo `alert_id`; ignora `sequence` menor |
-| `ods.s4.clip` / `ods.s4.clip.query` | S4 ↔ A5 | cache do descritor; consulta por `clip_id` se ainda não chegou |
+| `ods.s4.clip` / `ods.s4.clip.query` | S4 ↔ A5 | cache do descritor; consulta por `clip_id` se ainda não chegou; reply em `ods.s4.clip.query.reply` |
 
 O nome do tópico é o próprio schema (6c: "um tópico por schema"), o mesmo usado por todos no broker.
 
@@ -129,7 +129,8 @@ Observações do contrato que afetam o A5:
 ## Pendências com outros squads
 
 1. **S2:** ainda não responde `ods.s2.rules.command`. Sem o `OK`, a RULES não é anunciada (o A5 tenta a cada 60 s).
-2. **S4:** criar `ods.s4.clip.query` / `ods.s4.clip.reply`, ou o A5 depende só do `ods.s4.clip` publicado.
+2. **S4:** a reply da consulta sai em `ods.s4.clip.query.reply`, mas o contrato (b1/ods-validator) diz `ods.s4.clip.reply`.
+   O A5 aceita o nome que o S4 usa hoje. Se o S4 alinhar ao contrato, configure `A5_S4_CLIP_REPLY_SCHEMA=ods.s4.clip.reply`.
 3. **I9:** confirmar que lê a `uri` HTTP e o formato do PPE_CATALOG (`items[].equipment_item`, `name`, `class_aliases`;
    `required[].zone_id`, `items`).
 4. **S3:** o campo `context` (zona, EPI, caixas) do alerta ainda não está no contrato.

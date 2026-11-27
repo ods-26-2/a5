@@ -269,9 +269,9 @@ def test_clipe_vem_do_evento_do_s4_ou_da_consulta_e_clipe_inexistente_e_none():
     bus.injetar("ods.s4.clip", CLIPE, produtor="S4")
     assert s4.obter_clipe(CLIPE["clip_id"]).media_uri == "s4://clips/c.mp4"
     n = len(bus.publicadas)
-    bus.responder("ods.s4.clip.query", "ods.s4.clip.reply", lambda env: {"status": "OK", "clips": []})
+    bus.responder("ods.s4.clip.query", "ods.s4.clip.query.reply", lambda env: {"status": "OK", "clips": []})
     assert s4.obter_clipe(OUTRO) is None and len(bus.publicadas) == n + 1
-    bus.responder("ods.s4.clip.query", "ods.s4.clip.reply", lambda env: {"status": "OK", "clips": [{**CLIPE, "clip_id": NOVO}]})
+    bus.responder("ods.s4.clip.query", "ods.s4.clip.query.reply", lambda env: {"status": "OK", "clips": [{**CLIPE, "clip_id": NOVO}]})
     assert s4.obter_clipe(NOVO).clip_id == NOVO
     bus.perder_proximas = 9
     assert s4.obter_clipe("6f7a8b9c-adbe-4fc0-8123-4d5e6f7a8b92") is None  # S4 mudo: o historico segue sem a evidencia
@@ -536,3 +536,12 @@ def test_reanunciar_repete_a_versao_vigente_com_a_uri_atual_e_o_hash_do_registro
     assert corpo.status_code == 200
     assert hashlib.sha256(corpo.content).hexdigest() == anuncio["hash_sha256"] == corpo.headers["x-artifact-hash"]
     assert any(i["equipment_item"] == "capacete" for i in corpo.json()["items"])  # catalogo global inicial
+
+
+def test_reply_do_s4_segue_o_schema_configurado(monkeypatch):
+    """O S4 no ar responde em ods.s4.clip.query.reply; se alinhar ao b1 (ods.s4.clip.reply), basta configurar."""
+    monkeypatch.setattr(settings, "s4_clip_reply_schema", "ods.s4.clip.reply")
+    bus = BarramentoMemoria()
+    s4 = S4ClientKafka(bus)
+    bus.responder("ods.s4.clip.query", "ods.s4.clip.reply", lambda env: {"status": "OK", "clips": [{**CLIPE, "clip_id": NOVO}]})
+    assert s4.obter_clipe(NOVO).clip_id == NOVO

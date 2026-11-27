@@ -35,14 +35,17 @@ CAMPOS_OBRIGATORIOS = ("message_type", "message_id", "schema", "schema_version",
 VERSAO_SUPORTADA = "1."
 _MICROS = re.compile(r"(T\d\d:\d\d:\d\d\.\d{3})\d{3}Z")
 
-# Schemas de reply que o A5 espera (um topico por schema).
-SCHEMAS_REPLY = (
+# Schemas de reply que o A5 espera (um topico por schema). A do S4 vem da configuracao (ver config.py).
+_SCHEMAS_REPLY_FIXOS = (
     "ods.s2.rules.reply",
     "ods.s3.alert.reply",
     "ods.s3.alert_action.reply",
     "ods.s3.alerts.reply",
-    "ods.s4.clip.reply",
 )
+
+
+def schemas_reply() -> tuple[str, ...]:
+    return _SCHEMAS_REPLY_FIXOS + (settings.s4_clip_reply_schema,)
 
 
 class ErroDoBarramento(Exception):
@@ -191,7 +194,7 @@ class _BarramentoBase(Barramento):
         pass
 
     def _schemas_aceitos(self) -> set[str]:
-        return set(self._tratadores) | set(SCHEMAS_REPLY)
+        return set(self._tratadores) | set(schemas_reply())
 
     def _recebido(self, bruto: bytes | str) -> None:
         env, motivo = validar_envelope(bruto, self._schemas_aceitos())
@@ -310,7 +313,7 @@ class BarramentoKafka(_BarramentoBase):
         self._thread: threading.Thread | None = None
         self._parar = threading.Event()
         self._pronto = threading.Event()
-        self._topicos: set[str] = {topico_de(s) for s in SCHEMAS_REPLY}  # replies: assinadas desde o inicio
+        self._topicos: set[str] = {topico_de(s) for s in schemas_reply()}  # replies: assinadas desde o inicio
         self._topicos_mudaram = threading.Event()
         self._topicos_mudaram.set()
 
