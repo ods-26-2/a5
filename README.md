@@ -76,6 +76,8 @@ docker compose up -d --build
 # registro:  http://136.111.254.249:8095/registro/<artifact_id>/<n>   (lido por I9, S1, S2, S3)
 ```
 
+**HTTPS:** o serviço `https` (Caddy) publica o site com cadeado em **https://136-111-254-249.sslip.io** (domínio gratuito que aponta para o IP da VM; certificado Let's Encrypt renovado sozinho). Ele precisa das portas 80 e 443 liberadas no firewall do GCP. As notificações do navegador só funcionam por esse endereço. O endereço HTTP `:8095` continua valendo, inclusive o `/registro` lido pelos outros squads. Para outro host, use `A5_DOMINIO=<ip-com-traços>.sslip.io` ou um domínio próprio.
+
 Padrões do compose: `A5_BUS=kafka`, `A5_KAFKA_BOOTSTRAP=34.66.235.91:9093`, `A5_REGISTRY_BASE_URL=http://136.111.254.249:8095/registro` e SQLite no volume `a5-data`. A porta **8095** precisa estar liberada no firewall do GCP (regra `allow-a5-frontend`), senão os outros squads não baixam os artefatos. A porta do frontend pode ser trocada por `A5_FRONTEND_PORT`.
 
 Depois de subir, confira com `docker compose logs backend | grep -i "reanuncio\|publicacao"` e em `GET /integracoes/artefatos`. Salvar uma política não espera o S2: a RULES fica pendente e sai em segundo plano, com intervalos crescentes enquanto o S2 não responder.

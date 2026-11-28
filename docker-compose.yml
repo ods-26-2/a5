@@ -78,5 +78,25 @@ services:
       retries: 3
       start_period: 10s
 
+  # HTTPS (cadeado no navegador; exigido para as notificacoes). Dominio gratuito sslip.io, que
+  # aponta para o IP da VM; certificado Let's Encrypt automatico. Precisa das portas 80 e 443
+  # liberadas no firewall do GCP. Para outro host: A5_DOMINIO=<ip-com-tracos>.sslip.io ou um dominio proprio.
+  https:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    environment:
+      A5_DOMINIO: ${A5_DOMINIO:-136-111-254-249.sslip.io}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
 volumes:
   a5-data:
+  caddy-data:
+  caddy-config:

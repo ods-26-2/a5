@@ -1,0 +1,7 @@
+# HTTPS do A5 (Let's Encrypt automatico). O Caddy pede e renova o certificado sozinho
+# e repassa tudo ao nginx do frontend (que ja encaminha /api, /registro e /docs ao backend).
+# O endereco HTTP :8095 continua valendo (o /registro que os outros squads leem fica la).
+{$A5_DOMINIO} {
+	encode gzip
+	reverse_proxy frontend:80
+}
