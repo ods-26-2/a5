@@ -39,12 +39,27 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   async function alternarAvisos() {
     avisosAtivos = !avisosAtivos;
     if (avisosAtivos) {
+      // O pedido de permissão sai primeiro, ainda dentro do clique: o Safari ignora o pedido feito depois de um await.
+      const pedido = 'Notification' in window && window.isSecureContext && Notification.permission === 'default'
+        ? Notification.requestPermission()
+        : Promise.resolve(null);
       audio ??= new AudioContext();
       await audio.resume();
-      if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission();
+      await pedido;
+      toast(avisoDeNotificacao());
     }
     botaoAvisos.textContent = avisosAtivos ? 'Desativar som e notificações' : 'Ativar som e notificações';
     atualizarAvisos();
+  }
+
+  /** Diz ao usuário o que ficou ativo (som sempre; notificação só em HTTPS e com permissão). */
+  function avisoDeNotificacao(): string {
+    const quem = 'Toca quando chega um alerta para você.';
+    if (!window.isSecureContext) return `Som ativado. ${quem} As notificações do navegador só funcionam com o site em HTTPS.`;
+    if (!('Notification' in window)) return `Som ativado. ${quem} Este navegador não oferece notificações.`;
+    if (Notification.permission === 'granted') return `Som e notificações ativados. ${quem}`;
+    if (Notification.permission === 'denied') return `Som ativado. ${quem} As notificações estão bloqueadas nas configurações do navegador para este site.`;
+    return `Som ativado. ${quem}`;
   }
 
   function bipe() {
