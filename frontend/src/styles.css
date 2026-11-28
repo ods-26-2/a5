@@ -335,8 +335,8 @@ select {
 .zona-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; margin-top: 12px; }
 .zona-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .zona-editor .zone-host {
-  /* largura limitada para a altura caber na tela: altura = largura / razao <= 100vh - 280px */
-  width: min(100%, calc((100vh - 280px) * var(--razao, 1.7778)));
+  /* largura limitada para a altura caber na tela: altura = largura / razao <= 100vh - 330px */
+  width: min(100%, calc((100vh - 330px) * var(--razao, 1.7778)));
   align-self: center;
 }
 .zona-lateral { display: flex; flex-direction: column; gap: 10px; }
