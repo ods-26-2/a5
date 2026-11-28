@@ -600,7 +600,7 @@ def test_p6_pelo_kafka_lista_as_fontes_da_sessao_e_as_cameras_configuradas(monke
     assert (cams["cam0"].largura, cams["cam0"].altura, cams["cam0"].fonte) == (640, 480, "p6-kafka")
     assert (cams["cam-fixa"].largura, cams["cam-fixa"].altura) == (800, 600)
     frame = p6.obter_frame("cam0")
-    assert frame.largura == 640 and b"IMAGEM DE REFERENCIA" in frame.conteudo
+    assert frame.largura == 640 and "Imagem de referência".encode() in frame.conteudo
     with pytest.raises(LookupError):
         p6.obter_frame("cam-galpao")
 

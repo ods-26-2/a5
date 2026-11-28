@@ -358,7 +358,7 @@ class P6ClientKafka(P6Client):
         for indice, camera in enumerate(cameras):
             if camera.id == camera_id:
                 rotulo = ("QUADRO SIMULADO (P6 mock)" if camera.fonte == "p6-mock"
-                          else "IMAGEM DE REFERENCIA (a camera nao envia foto parada)")
+                          else "Imagem de referência (a câmera não envia foto parada)")
                 return FrameP6(camera_id=camera.id, content_type="image/svg+xml", conteudo=_quadro_svg(camera, indice, rotulo),
                                largura=camera.largura, altura=camera.altura)
         raise LookupError(f"Camera '{camera_id}' nao existe no P6.")

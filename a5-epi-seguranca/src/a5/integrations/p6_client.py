@@ -65,6 +65,8 @@ _CAMERAS_MOCK = [
 def _quadro_svg(camera: CameraP6, indice: int, rotulo: str = "QUADRO SIMULADO (P6 mock)") -> bytes:
     """Cena industrial simulada, so para o supervisor ter referencia visual ao desenhar."""
     w, h = camera.largura, camera.altura
+    fs = max(11.0, min(60.0, w / 40))  # texto proporcional a imagem (fica legivel depois de reduzida na tela)
+    m = fs  # margem
     # Deslocamentos diferentes por camera para as imagens nao serem identicas.
     d = (indice * 97) % 240
     maquinas = "".join(
@@ -94,9 +96,9 @@ def _quadro_svg(camera: CameraP6, indice: int, rotulo: str = "QUADRO SIMULADO (P
         f'<rect width="{w}" height="{h}" fill="url(#chao)"/>{grade}'
         f'<rect x="0" y="{h * 0.62:.0f}" width="{w}" height="{h * 0.38:.0f}" fill="#ffffff" opacity=".03"/>'
         f'{maquinas}{pessoas}'
-        f'<rect x="24" y="24" width="{min(w - 48, 640)}" height="64" rx="10" fill="#000" opacity=".55"/>'
-        f'<text x="44" y="54" font-family="monospace" font-size="24" fill="#f8fafc">{camera.id} · {camera.largura}x{camera.altura}</text>'
-        f'<text x="44" y="80" font-family="monospace" font-size="18" fill="#facc15">{rotulo}</text>'
+        f'<rect x="{m}" y="{m}" width="{min(w - 2 * m, fs * 22):.0f}" height="{fs * 3:.0f}" rx="{fs / 2:.0f}" fill="#000" opacity=".55"/>'
+        f'<text x="{m + fs * .8:.0f}" y="{m + fs * 1.3:.0f}" font-family="system-ui, sans-serif" font-size="{fs:.0f}" fill="#f8fafc">{camera.nome} · {camera.largura}×{camera.altura}</text>'
+        f'<text x="{m + fs * .8:.0f}" y="{m + fs * 2.4:.0f}" font-family="system-ui, sans-serif" font-size="{fs * .75:.0f}" fill="#facc15">{rotulo}</text>'
         f'</svg>'
     )
     return svg.encode("utf-8")

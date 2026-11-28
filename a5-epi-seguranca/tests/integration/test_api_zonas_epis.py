@@ -96,7 +96,7 @@ def test_cameras_zona_ocupa_a_camera_e_desativar_libera():
 def test_frame_da_camera_vem_do_p6_mock():
     r = client.get("/cameras/cam-galpao/frame")
     assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
-    assert r.headers["x-frame-simulado"] == "true" and b"cam-galpao" in r.content
+    assert r.headers["x-frame-simulado"] == "true" and "Galpão principal".encode() in r.content
     assert client.get("/cameras/cam-fantasma/frame").status_code == 404
 
 

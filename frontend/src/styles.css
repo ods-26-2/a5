@@ -55,7 +55,7 @@ a { color: var(--acento); }
 
 /* layout */
 .pagina-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
-.duas-colunas { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
+.duas-colunas { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
 .duas-colunas.largura-igual { grid-template-columns: 1fr 1fr; }
 .painel { background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 16px; min-width: 0; }
 .coluna-lista { display: flex; flex-direction: column; gap: 10px; }
@@ -323,3 +323,33 @@ select {
 /* Acoes do cartao do console em 2 colunas: 4 botoes = 2x2; numero impar = o ultimo ocupa a linha toda. */
 #alert-console-host .ods-alert-actions { grid-template-columns: 1fr 1fr; }
 #alert-console-host .ods-alert-actions .ods-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* ---- Menu lateral recolhivel (botao no cabecalho) ---- */
+.botao-menu { width: 34px; padding: 0; font-size: 16px; }
+#app.menu-recolhido .ods-sidebar { flex: 0 0 64px; width: 64px; }
+#app.menu-recolhido .ods-nav-item { justify-content: center; padding: 12px 0; gap: 0; font-size: 18px; }
+#app.menu-recolhido .ods-nav-item span { display: none; }
+
+/* ---- Zonas: imagem e formulario lado a lado, a imagem cabe na altura da tela ---- */
+.duas-colunas.zonas { grid-template-columns: 240px 1fr; }
+.zona-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; margin-top: 12px; }
+.zona-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.zona-editor .zone-host {
+  /* largura limitada para a altura caber na tela: altura = largura / razao <= 100vh - 280px */
+  width: min(100%, calc((100vh - 280px) * var(--razao, 1.7778)));
+  align-self: center;
+}
+.zona-lateral { display: flex; flex-direction: column; gap: 10px; }
+.zona-lateral .acoes.fim { margin-top: 6px; }
+.grade-campos.uma-coluna { grid-template-columns: 1fr; gap: 10px; }
+.acoes.sem-margem { margin-top: 0; }
+@media (max-width: 1100px) {
+  .zona-layout { grid-template-columns: 1fr; }
+  .zona-editor .zone-host { width: 100%; }
+}
+@media (max-width: 760px) {
+  .botao-menu { display: none; }
+  #app.menu-recolhido .ods-sidebar { width: 100%; flex: 0 0 auto; }
+  #app.menu-recolhido .ods-nav-item span { display: inline; }
+}
+@media (max-width: 900px) { .duas-colunas.zonas { grid-template-columns: 1fr; } }

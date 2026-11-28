@@ -60,7 +60,24 @@ function mostrarApp() {
 
   // O cabecalho do AppShell recebe a marca do A5 e a sessao (usuario, perfil, sair).
   const cabecalho = app.querySelector('.ods-header');
-  cabecalho?.querySelector('.ods-header-title')?.prepend(h('span', { class: 'logo' }, 'A5'));
+  // Botão para recolher o menu lateral (fica só com os ícones); a escolha é lembrada neste navegador.
+  const aplicarMenu = (recolhido: boolean) => {
+    app.classList.toggle('menu-recolhido', recolhido);
+    botaoMenu.title = recolhido ? 'Mostrar o menu' : 'Recolher o menu';
+    botaoMenu.setAttribute('aria-expanded', String(!recolhido));
+  };
+  const botaoMenu = h('button', {
+    class: 'btn pequeno botao-menu', 'aria-label': 'Recolher ou mostrar o menu',
+    onclick: () => {
+      const recolhido = !app.classList.contains('menu-recolhido');
+      aplicarMenu(recolhido);
+      try { localStorage.setItem('a5.menuRecolhido', recolhido ? '1' : '0'); } catch { /* sem armazenamento: só nesta visita */ }
+    },
+  }, '☰');
+  let recolhidoSalvo = false;
+  try { recolhidoSalvo = localStorage.getItem('a5.menuRecolhido') === '1'; } catch { /* idem */ }
+  cabecalho?.querySelector('.ods-header-title')?.prepend(botaoMenu, h('span', { class: 'logo' }, 'A5'));
+  aplicarMenu(recolhidoSalvo);
   cabecalho?.append(
     h('div', { class: 'sessao' }, saude,
       h('span', { class: 'quem' }, u.nome || u.usuario, h('span', { class: 'chip' }, PAPEL[u.papel] ?? u.papel)),
@@ -75,6 +92,8 @@ function mostrarApp() {
       .filter(([, r]) => r.visivel(u.papel))
       .map(([path, r]) => ({ path, titulo: r.titulo, icone: r.icone }));
     shell.setNavItems(itensDoMenu(visiveis, rota));
+    // Com o menu recolhido só aparecem os ícones: o nome da tela vai no title de cada item.
+    app.querySelectorAll<HTMLElement>('.ods-nav-item').forEach((el, i) => { el.title = visiveis[i]?.titulo ?? ''; });
     document.title = `${ROTAS[rota].titulo} · A5 EPI`;
     dispose = PAGINAS[rota](conteudo);
   }

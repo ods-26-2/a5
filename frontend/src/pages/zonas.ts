@@ -26,7 +26,7 @@ export function paginaZonas(root: HTMLElement): () => void {
     h('header', { class: 'pagina-topo' },
       h('div', null, h('h1', null, 'Zonas'),
         h('p', { class: 'sub' }, 'Onde o monitoramento vale: cada zona é uma área vista por uma câmera, com os horários em que é vigiada. O que cada zona exige fica em Políticas.'))),
-    h('div', { class: 'duas-colunas' },
+    h('div', { class: 'duas-colunas zonas' },
       h('aside', { class: 'painel coluna-lista' },
         editavel && h('button', { class: 'btn primario cheio', onclick: () => void abrir(null) }, '+ Nova zona'),
         h('label', { class: 'campo inline' },
@@ -151,6 +151,7 @@ export function paginaZonas(root: HTMLElement): () => void {
       camera = c;
       mostrarCalibracao();
       hostZona.style.aspectRatio = aspectoDaCamera(c);
+      hostZona.style.setProperty('--razao', String(c && c.altura > 0 ? c.largura / c.altura : 16 / 9));
       window.dispatchEvent(new Event('resize')); // o editor refaz o canvas com a nova proporção
       dica.hidden = !!c;
       if (urlQuadro) { URL.revokeObjectURL(urlQuadro); urlQuadro = null; }
@@ -186,7 +187,7 @@ export function paginaZonas(root: HTMLElement): () => void {
         aposInteracao();
       },
     }, 'Fechar área');
-    const caixaDesenho = h('div', { class: 'acoes' },
+    const caixaDesenho = h('div', { class: 'acoes sem-margem' },
       botaoFechar,
       h('button', { class: 'btn', onclick: () => { editor?.clearAll(); aposInteracao(); } }, 'Limpar desenho'));
 
@@ -211,41 +212,43 @@ export function paginaZonas(root: HTMLElement): () => void {
       h('div', { class: 'linha' },
         h('h2', null, zona ? (zona.nome || zona.id) : 'Nova zona'),
         zona && h('span', { class: 'meta' }, `atualizada em ${dataHora(zona.atualizada_em)}`)),
-      h('div', { class: 'grade-campos' },
-        h('label', { class: 'campo' }, 'Código da zona', campoId),
-        h('label', { class: 'campo' }, 'Nome', campoNome),
-        h('label', { class: 'campo' }, 'Descrição', campoDesc),
-        h('label', { class: 'campo' }, zona ? 'Câmera (não muda)' : 'Câmera', campoCamera)),
-      avisoCalibracao,
-      !zona && livres.length === 0 && h('p', { class: 'aviso' }, 'Todas as câmeras já têm uma zona. Desative ou apague uma zona para liberar a câmera dela.'),
-      zona && !zona.ativa && h('p', { class: 'aviso' }, 'Zona desativada: não é monitorada, não aparece nas outras telas e a câmera dela fica livre para outra zona.'),
-      zona && h('p', { class: 'meta' }, 'Política: ',
-        pol ? `exige ${pol.equipamentos_obrigatorios.map((e) => nomeDoEpi(e.epi_id, epis)).join(', ')}. ` : 'esta zona ainda não tem política. ',
-        h('a', { href: '#/politicas' }, pol ? 'Ver' : 'Definir')),
+      h('div', { class: 'zona-layout' },
+        // Esquerda: a imagem da câmera com a área (cabe na altura da tela, sem rolar para desenhar).
+        h('div', { class: 'zona-editor' },
+          editavel && h('div', { class: 'linha' },
+            h('div', { class: 'acoes sem-margem' }, radio('area', 'Desenhar a área'), radio('inteiro', 'Imagem inteira')),
+            caixaDesenho),
+          hostZona,
+          avisoModo,
+          h('p', { class: 'meta' }, 'A imagem é uma referência no formato da câmera (a câmera não envia foto parada).',
+            pol && editavel ? ' Mudar a área atualiza a política automaticamente.' : '')),
+        // Direita: dados da zona, política, ações e turnos.
+        h('div', { class: 'zona-lateral' },
+          h('div', { class: 'grade-campos uma-coluna' },
+            h('label', { class: 'campo' }, 'Nome', campoNome),
+            h('label', { class: 'campo' }, 'Código da zona', campoId),
+            h('label', { class: 'campo' }, zona ? 'Câmera (não muda)' : 'Câmera', campoCamera),
+            h('label', { class: 'campo' }, 'Descrição', campoDesc)),
+          avisoCalibracao,
+          !zona && livres.length === 0 && h('p', { class: 'aviso' }, 'Todas as câmeras já têm uma zona. Desative ou apague uma zona para liberar a câmera dela.'),
+          zona && !zona.ativa && h('p', { class: 'aviso' }, 'Zona desativada: não é monitorada, não aparece nas outras telas e a câmera dela fica livre para outra zona.'),
+          zona && h('p', { class: 'meta' }, 'Política: ',
+            pol ? `exige ${pol.equipamentos_obrigatorios.map((e) => nomeDoEpi(e.epi_id, epis)).join(', ')}. ` : 'esta zona ainda não tem política. ',
+            h('a', { href: '#/politicas' }, pol ? 'Ver' : 'Definir')),
 
-      h('h3', null, 'Área monitorada'),
-      h('p', { class: 'meta' },
-        'O fundo é uma imagem de referência no formato da câmera (a câmera não envia foto parada). Desenhe a área onde a política vale ou use a imagem inteira. ',
-        'Clique para marcar os pontos e termine com "Fechar área". Depois dá para arrastar pontos ou a área inteira, criar um ponto clicando numa aresta e apagar com o botão direito. ',
-        pol && editavel ? 'Mudar a área gera automaticamente uma nova versão da política.' : ''),
-      editavel && h('div', { class: 'acoes' }, radio('area', 'Desenhar a área'), radio('inteiro', 'Imagem inteira')),
-      hostZona,
-      avisoModo,
-      editavel && caixaDesenho,
+          editavel && h('div', { class: 'acoes fim' },
+            h('button', { class: 'btn primario', onclick: () => void salvar(zona) }, zona ? 'Salvar zona' : 'Criar zona'),
+            zona && zona.ativa && h('button', { class: 'btn perigo', onclick: () => void desativar(zona) }, 'Desativar'),
+            zona && !zona.ativa && h('button', { class: 'btn', onclick: () => void reativar(zona) }, 'Reativar'),
+            zona && h('button', { class: 'btn perigo', onclick: () => void apagar(zona) }, 'Apagar')),
 
-      editavel && h('div', { class: 'acoes fim' },
-        zona && zona.ativa && h('button', { class: 'btn perigo', onclick: () => void desativar(zona) }, 'Desativar zona'),
-        zona && !zona.ativa && h('button', { class: 'btn', onclick: () => void reativar(zona) }, 'Reativar zona'),
-        zona && h('button', { class: 'btn perigo', onclick: () => void apagar(zona) }, 'Apagar zona'),
-        h('button', { class: 'btn primario', onclick: () => void salvar(zona) }, zona ? 'Salvar zona' : 'Criar zona')),
-
-      zona && h('div', null,
-        h('div', { class: 'linha' }, h('h3', null, 'Turnos de monitoramento'),
-          ativoAgora !== null && h('span', { class: `chip${ativoAgora ? ' ok' : ''}` }, ativoAgora ? 'ativo agora' : 'fora de turno')),
-        caixaTurnos,
-        editavel && h('div', { class: 'acoes' },
-          h('button', { class: 'btn', onclick: () => { turnos.push({ inicio: '08:00', fim: '17:00' }); renderTurnos(); } }, '+ Turno'),
-          h('button', { class: 'btn primario', onclick: () => void salvarTurnos(zona) }, 'Salvar turnos'))),
+          zona && h('div', null,
+            h('div', { class: 'linha' }, h('h3', null, 'Turnos de monitoramento'),
+              ativoAgora !== null && h('span', { class: `chip${ativoAgora ? ' ok' : ''}` }, ativoAgora ? 'ativo agora' : 'fora de turno')),
+            caixaTurnos,
+            editavel && h('div', { class: 'acoes' },
+              h('button', { class: 'btn', onclick: () => { turnos.push({ inicio: '08:00', fim: '17:00' }); renderTurnos(); } }, '+ Turno'),
+              h('button', { class: 'btn primario', onclick: () => void salvarTurnos(zona) }, 'Salvar turnos'))))),
     ]);
 
     editor = new ZoneEditor('zone-host');
