@@ -220,8 +220,7 @@ export function paginaZonas(root: HTMLElement): () => void {
             caixaDesenho),
           hostZona,
           avisoModo,
-          h('p', { class: 'meta' }, 'A imagem é uma referência no formato da câmera (a câmera não envia foto parada).',
-            pol && editavel ? ' Mudar a área atualiza a política automaticamente.' : '')),
+          pol && editavel && h('p', { class: 'meta' }, 'Mudar a área atualiza a política automaticamente.')),
         // Direita: dados da zona, política, ações e turnos.
         h('div', { class: 'zona-lateral' },
           h('div', { class: 'grade-campos uma-coluna' },
