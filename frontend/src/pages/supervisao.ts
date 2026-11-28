@@ -1,9 +1,11 @@
+import { AlertConsole } from '../../vendor/b6/b6-alert-console/b6_alert_console';
 import { OverlayPlayer } from '../../vendor/b6/b6-overlay-player/b6_overlay_player';
-import { resolverEpi, timelineDaOcorrencia, urlDoVideo } from '../adapters/b6';
+import { alertaParaConsole, resolverEpi, timelineDaOcorrencia, urlDoVideo } from '../adapters/b6';
 import { api, ApiError } from '../api';
 import { chaveDeNotificacao, devemNotificar, devemTocarSom } from '../avisos';
+import { SEVERIDADE, nomeDaZona, nomeDoEpi } from '../rotulos';
 import { podeDesligar, sessao } from '../session';
-import type { Alerta, EPI, Ocorrencia, Politica, Severidade } from '../types';
+import type { Alerta, EPI, Ocorrencia, Politica, Severidade, ZonaCadastro } from '../types';
 import { append, dataHora, h, limpar, toast } from '../ui';
 
 const DEMO_VIDEO =
@@ -17,17 +19,22 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   let alertas = new Map<string, Alerta>();
   let politicas: Politica[] = [];
   let epis: EPI[] = [];
+  let zonas: ZonaCadastro[] = [];
   let selecionada: string | null = null;
   let desligando = false;
   const zonasConhecidas = new Set<string>();
   let seq = 0; // só a busca mais recente atualiza a tela (poll, filtro e ações se cruzam)
 
-  // Som e push (o S3 so publica os canais; quem toca e o A5). Precisam de um clique do usuario para liberar o navegador.
+  const epi = (codigo: string) => nomeDoEpi(codigo, epis);
+  const nomeZona = (id: string) => nomeDaZona(id, zonas);
+
+  // Som e notificações (a central de alertas só diz os canais; quem toca é esta tela).
+  // O navegador exige um clique do usuário para liberar som e notificações.
   let avisosAtivos = false;
   let audio: AudioContext | null = null;
   let timerSom: ReturnType<typeof setInterval> | null = null;
   const jaNotificados = new Set<string>();
-  const botaoAvisos = h('button', { class: 'btn pequeno', title: 'Liga o som e as notificações dos alertas em que você é destinatário', onclick: () => void alternarAvisos() }, 'Ativar som e notificações');
+  const botaoAvisos = h('button', { class: 'btn pequeno', title: 'Liga o som e as notificações dos alertas que você deve receber', onclick: () => void alternarAvisos() }, 'Ativar som e notificações');
 
   async function alternarAvisos() {
     avisosAtivos = !avisosAtivos;
@@ -51,7 +58,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
     osc.stop(audio.currentTime + 0.25);
   }
 
-  /** Roda a cada busca: liga/desliga o bipe e dispara push uma vez por alerta que passou a exigir atencao. */
+  /** Roda a cada busca: liga/desliga o bipe e dispara a notificação uma vez por alerta que passou a exigir atenção. */
   function atualizarAvisos() {
     const u = sessao();
     const lista = [...alertas.values()];
@@ -63,39 +70,53 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       const chave = chaveDeNotificacao(a);
       if (jaNotificados.has(chave)) continue;
       jaNotificados.add(chave);
-      new Notification(`A5 · ${a.severidade.toUpperCase()}`, { body: `${a.epi} em ${a.zona_id}`, tag: a.alerta_id });
+      new Notification(`Alerta de EPI · ${SEVERIDADE[a.severidade] ?? a.severidade}`, { body: `Sem ${epi(a.epi)} · ${nomeZona(a.zona_id)}`, tag: a.alerta_id });
     }
   }
 
   const seletorZona = h('select', { onchange: () => { zona = seletorZona.value; void carregar(); } });
-  const lista = h('div', { class: 'lista', role: 'list' });
+  const hostConsole = h('div', { id: 'alert-console-host' });
   const painel = h('section', { class: 'painel detalhe' });
   const info = h('div', { class: 'detalhe-info' });
 
   root.append(
     h('header', { class: 'pagina-topo' },
-      h('div', null, h('h1', null, 'Supervisão'), h('p', { class: 'sub' }, 'Violações de EPI em tempo quase real, com evidência.')),
+      h('div', null, h('h1', null, 'Supervisão'), h('p', { class: 'sub' }, 'Pessoas sem o EPI exigido, em tempo quase real, com a gravação do momento.')),
       h('div', { class: 'linha' }, botaoAvisos, h('label', { class: 'campo inline' }, 'Zona', seletorZona)),
     ),
-    h('div', { class: 'duas-colunas' }, h('aside', { class: 'painel coluna-lista' }, lista), painel),
+    h('div', { class: 'duas-colunas supervisao' }, h('aside', { class: 'coluna-console' }, hostConsole), painel),
   );
+
+  // B6.3 AlertConsole: a lista de alertas com filtros e ações. As ações vêm para cá (o console não chama a API).
+  const consoleB6 = new AlertConsole({
+    containerId: 'alert-console-host',
+    onAcknowledge: (id) => void agir('ack', id),
+    onMute: (id) => void agir('mute', id),
+    onClose: (id) => {
+      if (!podeDesligar(sessao().papel)) return toast('Seu perfil não pode encerrar alertas. Peça a um supervisor.', 'erro');
+      void selecionar(id, true);
+    },
+    onFocusTimeline: (id) => void selecionar(id),
+    onAcknowledgeAll: () => void reconhecerTodos(),
+  });
 
   function opcoesDeZona() {
     limpar(seletorZona);
     seletorZona.append(h('option', { value: '' }, 'Todas as zonas'));
-    for (const z of [...zonasConhecidas].sort()) {
-      seletorZona.append(h('option', { value: z, selected: z === zona }, z));
+    for (const z of [...zonasConhecidas].sort((a, b) => nomeZona(a).localeCompare(nomeZona(b)))) {
+      seletorZona.append(h('option', { value: z, selected: z === zona }, nomeZona(z)));
     }
   }
 
   async function carregar() {
     const minha = ++seq;
     try {
-      const [oc, al, po, ep] = await Promise.all([
+      const [oc, al, po, ep, zs] = await Promise.all([
         api.ocorrencias(zona || undefined),
         api.alertas(zona || undefined),
         api.politicasVigentes(),
         epis.length ? Promise.resolve(epis) : api.epis(),
+        zonas.length ? Promise.resolve(zonas) : api.zonas(true),
       ]);
       if (minha !== seq) return;
       ocorrencias = oc.sort(
@@ -104,72 +125,50 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       alertas = new Map(al.map((a) => [a.alerta_id, a]));
       politicas = po;
       epis = ep;
+      zonas = zs;
       oc.forEach((o) => zonasConhecidas.add(o.zona_id));
       po.forEach((p) => zonasConhecidas.add(p.zona.id));
       opcoesDeZona();
       atualizarAvisos();
-      renderLista();
+      consoleB6.loadAlerts(ocorrencias.map((o) =>
+        alertaParaConsole(o, alertas.get(o.alerta_id), epi(o.epi), nomeZona(o.zona_id))));
       if (selecionada && !ocorrencias.some((o) => o.alerta_id === selecionada)) selecionada = null;
       if (selecionada) renderInfo();
       else renderVazio();
     } catch (e) {
-      limpar(lista);
-      lista.append(h('p', { class: 'erro' }, e instanceof Error ? e.message : String(e)));
-    }
-  }
-
-  function renderLista() {
-    limpar(lista);
-    if (ocorrencias.length === 0) {
-      lista.append(h('p', { class: 'vazio' }, 'Nenhuma violação ativa.'));
-      return;
-    }
-    for (const o of ocorrencias) {
-      const a = alertas.get(o.alerta_id);
-      lista.append(
-        h('button', {
-          class: `card-ocorrencia sev-${o.severidade}${o.alerta_id === selecionada ? ' ativo' : ''}`,
-          role: 'listitem',
-          onclick: () => void selecionar(o.alerta_id),
-        },
-          h('div', { class: 'linha' }, h('strong', null, o.epi), badge(o.severidade)),
-          h('div', { class: 'meta mono' }, `${o.pessoa_id} · ${o.zona_id}`),
-          h('div', { class: 'chips' },
-            a?.reconhecido && h('span', { class: 'chip ok' }, 'reconhecido'),
-            a?.silenciado && h('span', { class: 'chip mudo' }, a.silenciado_ate ? `silenciado até ${new Date(a.silenciado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'silenciado'),
-            (o.evento_encerrado || a?.evento_encerrado) && h('span', { class: 'chip', title: 'O evento acabou no S2, mas o alerta só fecha com o desligamento.' }, 'condição encerrada'),
-          ),
-        ),
-      );
+      limpar(painel);
+      painel.append(h('p', { class: 'erro' }, e instanceof Error ? e.message : String(e)));
     }
   }
 
   function renderVazio() {
     limpar(painel);
-    painel.append(h('p', { class: 'vazio centro' }, 'Selecione uma ocorrência para ver a evidência.'));
+    painel.append(h('p', { class: 'vazio centro' },
+      ocorrencias.length ? 'Escolha "Ver no Vídeo" em um alerta para ver a gravação e os detalhes.' : 'Nenhuma violação ativa no momento.'));
   }
 
-  async function selecionar(id: string) {
+  async function selecionar(id: string, abrirDesligamento = false) {
     selecionada = id;
-    desligando = false;
-    const o = ocorrencias.find((x) => x.alerta_id === id)!;
-    renderLista();
+    desligando = abrirDesligamento;
+    const o = ocorrencias.find((x) => x.alerta_id === id);
+    if (!o) return;
     limpar(painel);
 
     const host = h('div', { id: 'player-host' });
     const { src, simulado, referenciaS4 } = urlDoVideo(o.evidencia_url, DEMO_VIDEO);
     append(painel, [
       src ? host : h('div', { class: 'sem-video' }, referenciaS4
-        ? `Clipe registrado pelo S4 (${referenciaS4}). O S4 ainda não divulga um endereço HTTP para reprodução.`
-        : 'Sem evidência de mídia para este alerta.'),
-      simulado && h('p', { class: 'aviso' }, 'Evidência simulada (S4 em mock): exibindo vídeo de demonstração.'),
+        ? 'Há uma gravação deste alerta, mas ela ainda não pode ser reproduzida aqui.'
+        : 'Este alerta não tem gravação.'),
+      simulado && h('p', { class: 'aviso' }, 'Ambiente de desenvolvimento: exibindo um vídeo de demonstração.'),
       info,
     ]);
     if (src) {
       const player = new OverlayPlayer({ containerId: 'player-host', videoUrl: src, autoPlay: false });
-      player.loadMetadataTimeline(timelineDaOcorrencia(o));
+      player.loadMetadataTimeline(timelineDaOcorrencia(o, `Sem ${epi(o.epi)}`));
     }
     renderInfo();
+    painel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function renderInfo() {
@@ -179,40 +178,44 @@ export function paginaSupervisao(root: HTMLElement): () => void {
     const politica = politicas.find((p) => p.zona.id === o.zona_id);
     const violado = resolverEpi(o.epi, epis) ?? o.epi;
     const u = sessao();
+    const ha = o.em_violacao_ha_segundos;
 
     limpar(info);
     append(info, [
-      h('div', { class: 'linha' }, h('h2', null, o.descricao), badge(o.severidade)),
-      h('p', { class: 'meta mono' }, `${o.alerta_id}${a ? ' · ' + dataHora(a.criado_em) : ''}`),
+      h('div', { class: 'linha' }, h('h2', null, `Sem ${epi(o.epi)}`), badge(o.severidade)),
+      h('p', { class: 'meta' }, nomeZona(o.zona_id),
+        a ? ` · desde ${dataHora(a.criado_em)}` : '',
+        ha !== null && ha !== undefined ? ` · há ${duracao(ha)}` : ''),
+      h('div', { class: 'chips' },
+        a?.reconhecido && h('span', { class: 'chip ok' }, 'reconhecido'),
+        a?.silenciado && h('span', { class: 'chip mudo' }, a.silenciado_ate ? `silenciado até ${new Date(a.silenciado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'silenciado'),
+        (o.evento_encerrado || a?.evento_encerrado) && h('span', { class: 'chip', title: 'A pessoa voltou a usar o EPI. O alerta continua aberto até alguém encerrá-lo.' }, 'situação normalizada')),
 
-      h('h3', null, 'Política da zona'),
+      h('h3', null, 'O que a zona exige'),
       politica
-        ? h('div', null,
-            h('p', { class: 'meta' }, `${politica.id} · v${politica.versao} · exige:`),
-            h('div', { class: 'chips' },
-              ...politica.equipamentos_obrigatorios.map((e) =>
-                h('span', { class: `chip${e.epi_id === violado ? ' alerta' : ''}` }, e.epi_id)),
-            ))
+        ? h('div', { class: 'chips' },
+            ...politica.equipamentos_obrigatorios.map((e) =>
+              h('span', { class: `chip${e.epi_id === violado ? ' alerta' : ''}` }, epi(e.epi_id))))
         : h('p', { class: 'meta' }, 'Esta zona ainda não tem política. ', h('a', { href: '#/politicas' }, 'Definir')),
 
       h('div', { class: 'acoes' },
         h('button', { class: 'btn', disabled: !!a?.reconhecido, onclick: () => void agir('ack', o.alerta_id) }, 'Reconhecer'),
-        h('button', { class: 'btn', disabled: !!a?.silenciado, title: 'Silencia por 15 min (mute_until)', onclick: () => void agir('mute', o.alerta_id) }, 'Silenciar'),
+        h('button', { class: 'btn', disabled: !!a?.silenciado, title: 'Silencia por 15 minutos', onclick: () => void agir('mute', o.alerta_id) }, 'Silenciar'),
         h('button', {
           class: 'btn perigo',
           disabled: !podeDesligar(u.papel),
-          title: podeDesligar(u.papel) ? '' : `O papel "${u.papel}" não pode desligar o alarme.`,
+          title: podeDesligar(u.papel) ? '' : 'Seu perfil não pode encerrar alertas.',
           onclick: () => { desligando = !desligando; renderInfo(); },
-        }, 'Desligar alarme…'),
+        }, 'Encerrar alerta…'),
       ),
       desligando && formDesligar(o.alerta_id),
     ]);
   }
 
   function formDesligar(id: string) {
-    const motivo = h('textarea', { rows: 2, placeholder: 'Motivo (fica no histórico de auditoria)' });
+    const motivo = h('textarea', { rows: 2, placeholder: 'Motivo (fica registrado no histórico)' });
     return h('div', { class: 'form-desligar' }, motivo,
-      h('button', { class: 'btn perigo', onclick: () => void agir('off', id, motivo.value) }, 'Confirmar desligamento'));
+      h('button', { class: 'btn perigo', onclick: () => void agir('off', id, motivo.value) }, 'Confirmar encerramento'));
   }
 
   async function agir(tipo: 'ack' | 'mute' | 'off', id: string, motivo?: string) {
@@ -221,12 +224,24 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       if (tipo === 'ack') await api.reconhecer(id, u.usuario);
       else if (tipo === 'mute') await api.silenciar(id, u.usuario);
       else await api.desligar(id, u.usuario, u.papel, motivo);
-      toast({ ack: 'Alerta reconhecido.', mute: 'Alerta silenciado.', off: 'Desligamento registrado.' }[tipo]);
+      toast({ ack: 'Alerta reconhecido.', mute: 'Alerta silenciado por 15 minutos.', off: 'Alerta encerrado.' }[tipo]);
       desligando = false;
       await carregar();
     } catch (e) {
       toast(e instanceof ApiError ? e.message : String(e), 'erro');
     }
+  }
+
+  async function reconhecerTodos() {
+    const u = sessao();
+    const novos = ocorrencias.filter((o) => (alertas.get(o.alerta_id)?.estado ?? o.estado ?? 'CREATED') === 'CREATED');
+    if (novos.length === 0) return toast('Não há alertas novos para reconhecer.');
+    let ok = 0;
+    for (const o of novos) {
+      try { await api.reconhecer(o.alerta_id, u.usuario); ok++; } catch { /* segue com os demais */ }
+    }
+    toast(ok === novos.length ? `${ok} alerta(s) reconhecido(s).` : `${ok} de ${novos.length} reconhecidos; tente de novo os demais.`, ok === novos.length ? 'ok' : 'erro');
+    await carregar();
   }
 
   void carregar();
@@ -239,5 +254,12 @@ export function paginaSupervisao(root: HTMLElement): () => void {
 }
 
 function badge(sev: Severidade) {
-  return h('span', { class: `badge sev-${sev}` }, sev);
+  return h('span', { class: `badge sev-${sev}` }, SEVERIDADE[sev] ?? sev);
+}
+
+function duracao(segundos: number): string {
+  if (segundos < 60) return `${segundos} s`;
+  const min = Math.floor(segundos / 60);
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h ${min % 60} min`;
 }

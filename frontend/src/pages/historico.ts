@@ -1,9 +1,10 @@
 import { api } from '../api';
 import type { AlertaHistorico, EstadoAlerta, FiltroHistorico, Relatorio } from '../types';
 import { urlDoVideo } from '../adapters/b6';
+import { ESTADO, SEVERIDADE, nomeDaZona, nomeDoAtor, nomeDoEpi } from '../rotulos';
 import { append, dataHora, fimDoDia, h, inicioDoDia, limpar, toast } from '../ui';
 
-const ESTADOS: Record<EstadoAlerta, string> = { CREATED: 'Criado', ACKNOWLEDGED: 'Reconhecido', MUTED: 'Silenciado', CLOSED: 'Encerrado' };
+const ESTADOS: Record<EstadoAlerta, string> = ESTADO;
 const SEVERIDADES = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
 
 export function paginaHistorico(root: HTMLElement): () => void {
@@ -12,14 +13,17 @@ export function paginaHistorico(root: HTMLElement): () => void {
   // senão uma resposta antiga que chega depois sobrescreve a nova.
   let seqTabela = 0;
   let seqRelatorio = 0;
+  let zonasCad: { id: string; nome: string | null }[] = [];
+  let epis: { id: string; nome: string; ativo: boolean; aliases: string[] }[] = [];
+  const nomeZona = (id: string) => nomeDaZona(id, zonasCad);
 
   const filtroZona = h('select', { onchange: recarregar }, h('option', { value: '' }, 'Todas as zonas'));
-  const filtroUsuario = h('input', { type: 'text', placeholder: 'ex.: supervisor.joana', onchange: recarregar });
+  const filtroUsuario = h('input', { type: 'text', placeholder: 'ex.: joana', onchange: recarregar });
   const filtroEstado = h('select', { onchange: recarregar },
-    h('option', { value: '' }, 'Todos os estados'),
+    h('option', { value: '' }, 'Todas as situações'),
     ...Object.entries(ESTADOS).map(([v, t]) => h('option', { value: v }, t)));
   const filtroSeveridade = h('select', { onchange: recarregar },
-    h('option', { value: '' }, 'Todas as severidades'),
+    h('option', { value: '' }, 'Todas as gravidades'),
     ...Object.entries(SEVERIDADES).map(([v, t]) => h('option', { value: v }, t)));
   const filtroDe = h('input', { type: 'date', onchange: recarregar });
   const filtroAte = h('input', { type: 'date', onchange: recarregar });
@@ -37,18 +41,18 @@ export function paginaHistorico(root: HTMLElement): () => void {
 
   root.append(
     h('header', { class: 'pagina-topo' },
-      h('div', null, h('h1', null, 'Histórico'), h('p', { class: 'sub' }, 'Alertas emitidos, vindos do S3: estado, quem reconheceu ou encerrou, setor e evidência. O A5 não guarda histórico próprio.')),
+      h('div', null, h('h1', null, 'Histórico'), h('p', { class: 'sub' }, 'Todos os alertas emitidos: situação, quem reconheceu ou encerrou e a gravação.')),
       h('div', { class: 'acoes' },
         h('button', { class: 'btn', onclick: () => void exportar(() => api.exportarHistorico(filtros())) }, 'Exportar histórico (CSV)'),
         h('button', { class: 'btn', onclick: () => void exportar(() => api.exportarRelatorio(zonaDoRelatorio(), filtros())) }, 'Exportar relatório (CSV)'))),
     h('section', { class: 'painel filtros' },
       h('label', { class: 'campo' }, 'Zona', filtroZona),
       h('label', { class: 'campo' }, 'Quem agiu', filtroUsuario),
-      h('label', { class: 'campo' }, 'Estado', filtroEstado),
-      h('label', { class: 'campo' }, 'Severidade', filtroSeveridade),
+      h('label', { class: 'campo' }, 'Situação', filtroEstado),
+      h('label', { class: 'campo' }, 'Gravidade', filtroSeveridade),
       h('label', { class: 'campo' }, 'De', filtroDe),
       h('label', { class: 'campo' }, 'Até', filtroAte)),
-    h('div', { class: 'duas-colunas largura-igual' },
+    h('div', { class: 'duas-colunas historico' },
       h('section', { class: 'painel' }, h('h2', null, 'Alertas'), tabela),
       h('section', { class: 'painel' }, h('h2', null, 'Relatório da zona'), cartaoRelatorio)),
   );
@@ -65,13 +69,13 @@ export function paginaHistorico(root: HTMLElement): () => void {
       }
       tabela.append(
         h('table', { class: 'tabela' },
-          h('thead', null, h('tr', null, ...['Criado', 'Alerta', 'Zona', 'Severidade', 'Estado', 'Quem agiu', 'Evidência'].map((t) => h('th', null, t)))),
+          h('thead', null, h('tr', null, ...['Quando', 'Alerta', 'Zona', 'Gravidade', 'Situação', 'Quem agiu', 'Gravação'].map((t) => h('th', null, t)))),
           h('tbody', null, ...alertas.map((a) =>
             h('tr', null,
               h('td', null, dataHora(a.criado_em)),
-              h('td', null, a.titulo, h('div', { class: 'meta mono' }, a.alerta_id.slice(0, 8))),
-              h('td', { class: 'mono' }, a.zona_id || '—'),
-              h('td', null, h('span', { class: `badge sev-${a.severidade}` }, a.severidade)),
+              h('td', null, a.epi ? `Sem ${nomeDoEpi(a.epi, epis)}` : a.titulo),
+              h('td', null, a.zona_id ? nomeZona(a.zona_id) : '—'),
+              h('td', null, h('span', { class: `badge sev-${a.severidade}` }, SEVERIDADE[a.severidade as keyof typeof SEVERIDADE] ?? a.severidade)),
               h('td', null, h('span', { class: `chip acao-${a.estado.toLowerCase()}` }, ESTADOS[a.estado])),
               h('td', null, quemAgiu(a)),
               h('td', null, evidencia(a.evidencia_url)))))),
@@ -84,18 +88,18 @@ export function paginaHistorico(root: HTMLElement): () => void {
   /** O 6c só devolve quem reconheceu e quem encerrou; quem silenciou e o motivo não voltam no alerta. */
   function quemAgiu(a: AlertaHistorico) {
     const linhas: string[] = [];
-    if (a.reconhecido_por) linhas.push(`reconheceu: ${a.reconhecido_por.replace('user:', '')} · ${dataHora(a.reconhecido_em!)}`);
+    if (a.reconhecido_por) linhas.push(`reconheceu: ${nomeDoAtor(a.reconhecido_por)} · ${dataHora(a.reconhecido_em!)}`);
     if (a.estado === 'MUTED' && a.silenciado_ate) linhas.push(`silenciado até ${dataHora(a.silenciado_ate)}`);
-    if (a.encerrado_por) linhas.push(`encerrou: ${a.encerrado_por.replace('user:', '')} · ${dataHora(a.encerrado_em!)}`);
+    if (a.encerrado_por) linhas.push(`encerrou: ${nomeDoAtor(a.encerrado_por)} · ${dataHora(a.encerrado_em!)}`);
     return linhas.length ? h('div', null, ...linhas.map((t) => h('div', { class: 'meta' }, t))) : '—';
   }
 
-  /** Link da evidência (S4). Com o S4 em mock a URL não existe, então só sinaliza. */
+  /** Link da gravação. Sem endereço de reprodução, só indica que ela existe. */
   function evidencia(url: string | null) {
     if (!url) return '—';
     const v = urlDoVideo(url, '');
     if (v.simulado) return h('span', { class: 'chip', title: url }, 'simulada');
-    if (v.referenciaS4) return h('span', { class: 'chip', title: `${url} (sem endereço HTTP do S4)` }, 'clipe S4');
+    if (v.referenciaS4) return h('span', { class: 'chip', title: 'A gravação existe, mas ainda não pode ser aberta por aqui.' }, 'gravada');
     return h('a', { href: url, target: '_blank', rel: 'noopener' }, 'abrir');
   }
 
@@ -107,9 +111,12 @@ export function paginaHistorico(root: HTMLElement): () => void {
 
   async function zonas() {
     try {
-      const [cadastradas, alertas] = await Promise.all([api.zonas(true), api.alertas()]);
-      const ids = [...new Set([...cadastradas.map((z) => z.id), ...alertas.map((a) => a.zona_id)])].sort();
-      filtroZona.append(...ids.map((z) => h('option', { value: z }, z)));
+      const [cadastradas, alertas, catalogo] = await Promise.all([api.zonas(true), api.alertas(), api.epis()]);
+      zonasCad = cadastradas;
+      epis = catalogo;
+      const ids = [...new Set([...cadastradas.map((z) => z.id), ...alertas.map((a) => a.zona_id)])]
+        .sort((x, y) => nomeZona(x).localeCompare(nomeZona(y)));
+      filtroZona.append(...ids.map((z) => h('option', { value: z }, nomeZona(z))));
     } catch { /* os filtros seguem funcionando sem a lista */ }
   }
 
@@ -127,11 +134,11 @@ export function paginaHistorico(root: HTMLElement): () => void {
       const r: Relatorio = await api.relatorio(zona, { desde, ate });
       if (minha !== seqRelatorio) return;
       append(cartaoRelatorio, [
-        h('p', { class: 'meta mono' }, zona),
+        h('p', { class: 'meta' }, nomeZona(zona)),
         h('p', { class: 'numero-grande' }, String(r.total), h('span', null, ' violações no período')),
-        r.total > 0 && h('h3', null, 'Por severidade'),
+        r.total > 0 && h('h3', null, 'Por gravidade'),
         ...barras(r.por_severidade, 'sev'),
-        r.total > 0 && h('h3', null, 'Por tipo de EPI'),
+        r.total > 0 && h('h3', null, 'Por equipamento'),
         ...barras(r.por_epi, 'epi'),
       ]);
     } catch (e) {
@@ -143,7 +150,7 @@ export function paginaHistorico(root: HTMLElement): () => void {
     const max = Math.max(1, ...Object.values(dados));
     return Object.entries(dados).map(([nome, n]) =>
       h('div', { class: 'barra-linha' },
-        tipo === 'sev' ? h('span', { class: `badge sev-${nome}` }, nome) : h('span', { class: 'chip' }, nome),
+        tipo === 'sev' ? h('span', { class: `badge sev-${nome}` }, SEVERIDADE[nome as keyof typeof SEVERIDADE] ?? nome) : h('span', { class: 'chip' }, nomeDoEpi(nome, epis)),
         h('div', { class: 'barra' }, h('div', { class: `barra-preench ${tipo === 'sev' ? `sev-${nome}` : 'epi'}`, style: `width:${(n / max) * 100}%` })),
         h('span', { class: 'mono' }, String(n))));
   }

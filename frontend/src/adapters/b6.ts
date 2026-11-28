@@ -2,9 +2,12 @@
  * Cola entre o kit B6 (vendor/b6, intocado) e os modelos do A5.
  * Tudo aqui e funcao pura para ser testavel sem DOM.
  */
+import type { AlertPayload, AlertSeverity, AlertStatus } from '../../vendor/b6/b6-alert-console/b6_alert_console';
+import type { NavItem } from '../../vendor/b6/b6-app-shell/b6_app_shell';
 import type { FrameIntervalMetadata } from '../../vendor/b6/b6-overlay-player/b6_overlay_player';
 import type { ZonePayload } from '../../vendor/b6/b6-zone-editor/b6_zone_editor';
-import type { Camera, EPI, Ocorrencia, Ponto, Severidade } from '../types';
+import { SEVERIDADE, nomeDaCamera } from '../rotulos';
+import type { Alerta, Camera, EPI, Ocorrencia, Ponto, Severidade } from '../types';
 
 export const COR_SEVERIDADE: Record<Severidade, string> = {
   baixa: '#7dd3fc',
@@ -13,8 +16,9 @@ export const COR_SEVERIDADE: Record<Severidade, string> = {
   critica: '#f87171',
 };
 
-/** Ocorrencia (S3 + S4) -> linha do tempo do OverlayPlayer. Sem deteccoes, nao ha overlay. */
-export function timelineDaOcorrencia(o: Ocorrencia): FrameIntervalMetadata[] {
+/** Ocorrencia (S3 + S4) -> linha do tempo do OverlayPlayer. Sem deteccoes, nao ha overlay.
+ *  `rotulo` e o texto de cada caixa (padrao: o nome do EPI como veio). */
+export function timelineDaOcorrencia(o: Ocorrencia, rotulo: string = o.epi): FrameIntervalMetadata[] {
   if (o.deteccoes.length === 0) return [];
   return [
     {
@@ -22,7 +26,7 @@ export function timelineDaOcorrencia(o: Ocorrencia): FrameIntervalMetadata[] {
       endTime: o.evidencia_fim_seg ?? Number.MAX_SAFE_INTEGER,
       boxes: o.deteccoes.map((d, i) => ({
         id: `${o.alerta_id}-${i}`,
-        label: `${o.pessoa_id} · ${o.epi}`,
+        label: rotulo,
         color: COR_SEVERIDADE[o.severidade] ?? '#f87171',
         x: d.x, y: d.y, width: d.width, height: d.height,
       })),
@@ -69,9 +73,9 @@ export function aspectoDaCamera(c: Pick<Camera, 'largura' | 'altura'> | null | u
   return c && c.largura > 0 && c.altura > 0 ? `${c.largura} / ${c.altura}` : '16 / 9';
 }
 
-/** Texto das opcoes de camera: "Galpão principal (cam-galpao) · 1920x1080". */
+/** Texto das opcoes de camera: "Câmera cam0 · 640×480" (+ " · calibrada"). */
 export function rotuloDaCamera(c: Camera): string {
-  return `${c.nome} (${c.id}) · ${c.largura}x${c.altura}${c.coordenadas_s1 === 'METERS' ? ' · calibrada' : ''}`;
+  return `${nomeDaCamera(c)}${c.coordenadas_s1 === 'METERS' ? ' · calibrada' : ''}`;
 }
 
 /** Contorno do quadro inteiro, usado como previa quando a zona nao tem area desenhada. */
@@ -121,4 +125,50 @@ export function carregarArea(editor: unknown, pontos: Ponto[]): void {
   e.completedZones = pontos.length >= 3 ? [pontos.map((p) => ({ x: p.x, y: p.y }))] : [];
   e.currentZone = [];
   e.render();
+}
+
+
+// ---- B6.3 AlertConsole -----------------------------------------------------------------
+
+/** O AlertConsole monta o cartao com innerHTML: todo texto vindo de fora (S3, cadastro) e escapado aqui. */
+export function escaparHtml(texto: string): string {
+  return texto.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+}
+
+/** Severidade do A5 -> faixa de cor do console (vermelho, laranja, azul). */
+export const SEVERIDADE_CONSOLE: Record<Severidade, AlertSeverity> = {
+  critica: 'CRITICAL', alta: 'CRITICAL', media: 'WARNING', baixa: 'INFO',
+};
+
+/** Estado do alerta no S3 -> estado do console (CREATED e o "novo", ACTIVE no B6). */
+export function estadoNoConsole(estado: string | undefined): AlertStatus {
+  if (estado === 'ACKNOWLEDGED' || estado === 'MUTED' || estado === 'CLOSED') return estado;
+  return 'ACTIVE';
+}
+
+/**
+ * Ocorrencia da supervisao -> cartao do AlertConsole. A mensagem ja vem pronta para leitura
+ * ("Alta · Sem Capacete · Área da cam0") e escapada; o codigo de severidade que o console imprime
+ * fica escondido no CSS (a cor da faixa e o texto da mensagem ja dizem a gravidade).
+ */
+export function alertaParaConsole(
+  o: Ocorrencia, alerta: Alerta | undefined, nomeEpi: string, nomeZona: string,
+): AlertPayload {
+  const quando = alerta?.criado_em ? Date.parse(alerta.criado_em) : NaN;
+  const mensagem = `${SEVERIDADE[o.severidade] ?? o.severidade} · Sem ${nomeEpi} · ${nomeZona}`;
+  return {
+    id: o.alerta_id,
+    severity: SEVERIDADE_CONSOLE[o.severidade] ?? 'WARNING',
+    message: escaparHtml(mensagem),
+    timestamp: Number.isNaN(quando) ? Date.now() - (o.em_violacao_ha_segundos ?? 0) * 1000 : quando,
+    status: estadoNoConsole(alerta?.estado ?? o.estado),
+  };
+}
+
+// ---- B6.4 AppShell -----------------------------------------------------------------------
+
+/** Rotas do A5 -> itens do menu lateral do AppShell (o AppShell imprime label e icone com innerHTML:
+ *  so textos fixos do A5 entram aqui). */
+export function itensDoMenu(rotas: { path: string; titulo: string; icone: string }[], ativa: string): NavItem[] {
+  return rotas.map((r) => ({ id: r.path, label: r.titulo, icon: r.icone, isActive: r.path === ativa }));
 }

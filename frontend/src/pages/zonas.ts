@@ -3,6 +3,7 @@ import { QUADRO_INTEIRO, aspectoDaCamera, carregarArea, estadoDoDesenho, fecharA
 import { api } from '../api';
 import { podeConfigurar, sessao } from '../session';
 import type { Camera, Politica, Ponto, Turno, ZonaCadastro } from '../types';
+import { nomeDoEpi } from '../rotulos';
 import { append, dataHora, h, limpar, toast } from '../ui';
 
 const SLUG = /^[A-Za-z0-9_.-]+$/;
@@ -16,6 +17,7 @@ export function paginaZonas(root: HTMLElement): () => void {
   let aberta: string | null = null; // null = nova zona
   let mostrarInativas = false;
   let seqAbrir = 0;
+  let epis: { id: string; nome: string; ativo: boolean; aliases: string[] }[] = [];
 
   const lista = h('div', { class: 'lista' });
   const detalhe = h('section', { class: 'painel editor-politica' });
@@ -23,7 +25,7 @@ export function paginaZonas(root: HTMLElement): () => void {
   root.append(
     h('header', { class: 'pagina-topo' },
       h('div', null, h('h1', null, 'Zonas'),
-        h('p', { class: 'sub' }, 'Onde o monitoramento vale: cada zona pertence a uma câmera, com a área desenhada sobre o quadro dela (ou o quadro inteiro) e os turnos. A política de EPI de cada zona fica em Políticas.'))),
+        h('p', { class: 'sub' }, 'Onde o monitoramento vale: cada zona é uma área vista por uma câmera, com os horários em que é vigiada. O que cada zona exige fica em Políticas.'))),
     h('div', { class: 'duas-colunas' },
       h('aside', { class: 'painel coluna-lista' },
         editavel && h('button', { class: 'btn primario cheio', onclick: () => void abrir(null) }, '+ Nova zona'),
@@ -36,7 +38,7 @@ export function paginaZonas(root: HTMLElement): () => void {
 
   async function carregar(abrirId?: string | null) {
     try {
-      [zonas, politicas, cameras] = await Promise.all([api.zonas(mostrarInativas), api.politicasVigentes(), api.cameras()]);
+      [zonas, politicas, cameras, epis] = await Promise.all([api.zonas(mostrarInativas), api.politicasVigentes(), api.cameras(), api.epis()]);
       renderLista();
       await abrir(abrirId !== undefined ? abrirId : (zonas[0]?.id ?? null));
     } catch (e) {
@@ -52,12 +54,11 @@ export function paginaZonas(root: HTMLElement): () => void {
       lista.append(
         h('button', { class: `card-ocorrencia${z.id === aberta ? ' ativo' : ''}`, onclick: () => void abrir(z.id) },
           h('strong', null, z.nome || z.id),
-          h('div', { class: 'meta mono' }, z.id),
           h('div', { class: 'chips' },
-            h('span', { class: `chip${pol ? ' ok' : ''}` }, pol ? `política v${pol.versao}` : 'sem política'),
+            h('span', { class: `chip${pol ? ' ok' : ''}` }, pol ? 'com política' : 'sem política'),
             !z.ativa && h('span', { class: 'chip mudo' }, 'desativada'),
-            h('span', { class: 'chip' }, z.poligono.length >= 3 ? 'área desenhada' : 'quadro inteiro'),
-            h('span', { class: 'chip mono' }, z.camera_id))));
+            h('span', { class: 'chip' }, z.poligono.length >= 3 ? 'área desenhada' : 'imagem inteira'),
+            h('span', { class: 'chip' }, `câmera ${z.camera_id}`))));
     }
   }
 
@@ -80,7 +81,7 @@ export function paginaZonas(root: HTMLElement): () => void {
     limpar(detalhe);
     const pol = zona ? politicas.find((p) => p.zona.id === zona.id) : undefined;
 
-    const campoId = h('input', { type: 'text', value: zona?.id ?? '', placeholder: 'ex.: zona-producao-1', disabled: !!zona });
+    const campoId = h('input', { type: 'text', value: zona?.id ?? '', placeholder: 'ex.: producao-1', disabled: !!zona, title: 'Identificação curta e fixa da zona (letras, números, "-" ou "_")' });
     const campoNome = h('input', { type: 'text', value: zona?.nome ?? '', placeholder: 'ex.: Produção 1', disabled: !editavel });
     const campoDesc = h('input', { type: 'text', value: zona?.descricao ?? '', placeholder: 'ex.: Linha de montagem, bloco A', disabled: !editavel });
 
@@ -103,7 +104,7 @@ export function paginaZonas(root: HTMLElement): () => void {
     svg.setAttribute('class', 'zona-atual');
     const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
     svg.appendChild(poly);
-    const dica = h('div', { class: 'zone-dica' }, 'Escolha uma câmera para ver o quadro.');
+    const dica = h('div', { class: 'zone-dica' }, 'Escolha uma câmera para ver a imagem.');
     const hostZona = h('div', { id: 'zone-host', class: 'zone-host' }, svg, dica);
     let editor: ZoneEditor | null = null;
 
@@ -118,7 +119,7 @@ export function paginaZonas(root: HTMLElement): () => void {
       const e = estadoDoDesenho(editor);
       botaoFechar.disabled = e.emDesenho === 0;
       avisoModo.textContent =
-        modo === 'inteiro' ? 'A zona é o quadro inteiro da câmera.'
+        modo === 'inteiro' ? 'A zona é tudo o que a câmera vê.'
         : !camera ? 'Escolha uma câmera para marcar a área.'
         : e.emDesenho > 0
           ? `${e.emDesenho} ponto${e.emDesenho > 1 ? 's' : ''} marcado${e.emDesenho > 1 ? 's' : ''}${e.emDesenho < 3 ? ' (faltam ' + (3 - e.emDesenho) + ' para fechar)' : ''}. Para concluir, use "Fechar área" (ou o botão direito num espaço vazio).`
@@ -143,8 +144,8 @@ export function paginaZonas(root: HTMLElement): () => void {
     function mostrarCalibracao() {
       avisoCalibracao.hidden = !camera;
       avisoCalibracao.textContent = !camera ? '' : camera.coordenadas_s1 === 'METERS'
-        ? `Câmera calibrada (I3, espaço ${camera.space_id ?? '?'}): a zona vai ao S1 em metros, convertida pela homografia.`
-        : 'Câmera sem calibração no I3: a zona vai ao S1 em pixels do quadro.';
+        ? 'Câmera calibrada: a área desenhada é convertida para medidas reais no piso.'
+        : 'Câmera ainda sem calibração: a área vale sobre a imagem da câmera.';
     }
     async function mostrarQuadro(c: Camera | null) {
       camera = c;
@@ -211,23 +212,23 @@ export function paginaZonas(root: HTMLElement): () => void {
         h('h2', null, zona ? (zona.nome || zona.id) : 'Nova zona'),
         zona && h('span', { class: 'meta' }, `atualizada em ${dataHora(zona.atualizada_em)}`)),
       h('div', { class: 'grade-campos' },
-        h('label', { class: 'campo' }, 'ID da zona', campoId),
+        h('label', { class: 'campo' }, 'Código da zona', campoId),
         h('label', { class: 'campo' }, 'Nome', campoNome),
         h('label', { class: 'campo' }, 'Descrição', campoDesc),
         h('label', { class: 'campo' }, zona ? 'Câmera (não muda)' : 'Câmera', campoCamera)),
       avisoCalibracao,
       !zona && livres.length === 0 && h('p', { class: 'aviso' }, 'Todas as câmeras já têm uma zona. Desative ou apague uma zona para liberar a câmera dela.'),
-      zona && !zona.ativa && h('p', { class: 'aviso' }, 'Zona desativada: não aparece nas outras telas nem aceita novas políticas, e a câmera dela está livre para outra zona.'),
+      zona && !zona.ativa && h('p', { class: 'aviso' }, 'Zona desativada: não é monitorada, não aparece nas outras telas e a câmera dela fica livre para outra zona.'),
       zona && h('p', { class: 'meta' }, 'Política: ',
-        pol ? `${pol.id} · v${pol.versao} · ${pol.equipamentos_obrigatorios.map((e) => e.epi_id).join(', ')} ` : 'esta zona ainda não tem política. ',
+        pol ? `exige ${pol.equipamentos_obrigatorios.map((e) => nomeDoEpi(e.epi_id, epis)).join(', ')}. ` : 'esta zona ainda não tem política. ',
         h('a', { href: '#/politicas' }, pol ? 'Ver' : 'Definir')),
 
-      h('h3', null, 'Área monitorada no quadro da câmera'),
+      h('h3', null, 'Área monitorada'),
       h('p', { class: 'meta' },
-        'As câmeras são as fontes reais anunciadas pelo P6 no Kafka. O P6 não fornece um quadro parado, então o fundo é uma referência no tamanho real da câmera. Desenhe a área onde a política vale ou use o quadro inteiro. ',
+        'O fundo é uma imagem de referência no formato da câmera (a câmera não envia foto parada). Desenhe a área onde a política vale ou use a imagem inteira. ',
         'Clique para marcar os pontos e termine com "Fechar área". Depois dá para arrastar pontos ou a área inteira, criar um ponto clicando numa aresta e apagar com o botão direito. ',
         pol && editavel ? 'Mudar a área gera automaticamente uma nova versão da política.' : ''),
-      editavel && h('div', { class: 'acoes' }, radio('area', 'Desenhar a área'), radio('inteiro', 'Quadro inteiro')),
+      editavel && h('div', { class: 'acoes' }, radio('area', 'Desenhar a área'), radio('inteiro', 'Imagem inteira')),
       hostZona,
       avisoModo,
       editavel && caixaDesenho,
@@ -256,7 +257,7 @@ export function paginaZonas(root: HTMLElement): () => void {
 
     async function salvar(atual: ZonaCadastro | null) {
       const id = (atual?.id ?? campoId.value).trim();
-      if (!SLUG.test(id)) return toast('ID da zona: use letras, números, ".", "-" ou "_".', 'erro');
+      if (!SLUG.test(id)) return toast('Código da zona: use letras, números, ".", "-" ou "_".', 'erro');
       if (!atual && !camera) return toast('Escolha a câmera da zona.', 'erro');
       let desenhado: Ponto[] | null = null;
       if (modo === 'area') {
@@ -269,13 +270,13 @@ export function paginaZonas(root: HTMLElement): () => void {
         } catch (e) {
           return toast(e instanceof Error ? e.message : String(e), 'erro');
         }
-        if (!desenhado) return toast('Desenhe a área sobre o quadro ou escolha "Quadro inteiro".', 'erro');
+        if (!desenhado) return toast('Desenhe a área sobre a imagem ou escolha "Imagem inteira".', 'erro');
       }
       try {
         const dados = { nome: texto(campoNome.value), descricao: texto(campoDesc.value) };
         if (!atual) {
           await api.criarZona({ id, ...dados, camera_id: camera!.id, poligono: modo === 'area' ? desenhado! : [] });
-          toast(`Zona ${id} criada.`);
+          toast(`Zona ${texto(campoNome.value) ?? id} criada.`);
         } else {
           const antes = politicas.find((p) => p.zona.id === id)?.versao;
           const geometria = modo === 'inteiro'
@@ -283,7 +284,7 @@ export function paginaZonas(root: HTMLElement): () => void {
             : { poligono: desenhado! };
           await api.atualizarZona(id, { ...dados, ...geometria });
           const depois = (await api.politicasVigentes()).find((p) => p.zona.id === id)?.versao;
-          toast(depois && depois !== antes ? `Zona salva; política atualizada para v${depois}.` : 'Zona salva.');
+          toast(depois && depois !== antes ? 'Zona salva; a política foi atualizada com a nova área.' : 'Zona salva.');
         }
         await carregar(id);
       } catch (e) {

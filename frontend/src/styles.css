@@ -208,3 +208,69 @@ h3 + .barra-linha { margin-top: 4px; }
 details.doc-i1 { margin-top: 12px; }
 details.doc-i1 summary { cursor: pointer; color: var(--mudo); }
 details.doc-i1 pre { max-height: 360px; overflow: auto; padding: 10px; border: 1px solid var(--borda); border-radius: 8px; font-size: 12px; }
+
+/* ---- Kit B6: AppShell (B6.4) e AlertConsole (B6.3) com a identidade do A5 ----
+   O kit injeta o proprio CSS em <head>; as regras abaixo usam #app (mais especificas) para
+   reaproveitar as cores do A5 sem editar vendor/b6. */
+#app .ods-theme-dark, #app .ods-theme-light {
+  --ods-bg-base: var(--bg);
+  --ods-bg-surface: var(--painel);
+  --ods-bg-elevated: var(--painel-2);
+  --ods-text-primary: var(--texto);
+  --ods-text-secondary: var(--mudo);
+  --ods-border-color: var(--borda);
+  --ods-color-primary: var(--acento);
+  --ods-font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+#app .ods-app-shell { height: calc(100vh - 5px); width: 100%; } /* 5px = faixa de seguranca do topo */
+#app .ods-header { gap: 16px; padding: 0 20px; }
+#app .ods-header-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+#app .ods-header .sessao { margin-left: auto; }
+#app #ods-theme-toggle { display: none; } /* as telas do A5 so tem o tema escuro */
+#app .ods-status-panel { display: none; } /* telemetria da Jetson: o A5 roda na nuvem e nao recebe esses dados */
+#app .ods-sidebar { width: 220px; }
+#app .ods-nav-item { border-left: 4px solid transparent; }
+#app .ods-nav-item.active { color: var(--texto); border-left-color: var(--acento); }
+#app .ods-main-content.conteudo { padding: 24px; max-width: none; margin: 0; }
+
+#alert-console-host .ods-alert-console {
+  max-width: none; max-height: calc(100vh - 190px);
+  background: var(--painel); border-color: var(--borda); color: var(--texto); font-family: inherit;
+}
+#alert-console-host .ods-alert-header { background: var(--painel-2); border-color: var(--borda); }
+#alert-console-host .ods-alert-toolbar { background: var(--painel); border-color: var(--borda); flex-wrap: wrap; gap: 8px; }
+#alert-console-host .ods-filter-btn.active { background: var(--acento); border-color: var(--acento); color: var(--acento-texto); }
+#alert-console-host .ods-alert-card { background: var(--painel-2); }
+#alert-console-host .ods-alert-card.severity-CRITICAL { border-color: var(--sev-alta); }
+#alert-console-host .ods-alert-card.severity-WARNING { border-color: var(--sev-media); }
+#alert-console-host .ods-alert-card.severity-INFO { border-color: var(--sev-baixa); }
+/* O console imprime o codigo da severidade ([CRITICAL]); a gravidade ja vai na mensagem e na cor da faixa. */
+#alert-console-host .ods-alert-meta strong { display: none; }
+#alert-console-host .ods-alert-msg { font-weight: 600; }
+/* B6.1 (OverlayPlayer) e B6.3 (AlertConsole) usam a mesma classe .ods-btn com estilos diferentes; quando
+   o player abre, o CSS dele vence. Aqui os botoes do console voltam ao estilo do console. */
+#alert-console-host .ods-btn {
+  background: var(--painel); border: 1px solid var(--borda); color: var(--texto);
+  padding: 5px 10px; font-size: 12px; border-radius: 4px; cursor: pointer;
+}
+#alert-console-host .ods-btn:hover { background: var(--borda); color: var(--texto); }
+#alert-console-host .ods-btn-focus { background: #0D47A1; border-color: #0D47A1; }
+#alert-console-host .ods-btn-focus:hover { background: #1565C0; }
+#alert-console-host .ods-btn-ack:hover { background: #2E7D32; border-color: #2E7D32; }
+#alert-console-host .ods-btn-close:hover { background: #D32F2F; border-color: #D32F2F; }
+#alert-console-host .ods-btn-bulk { background: #2E7D32; border-color: #1B5E20; padding: 4px 10px; }
+#alert-console-host .ods-btn-bulk:hover { background: #1B5E20; }
+.duas-colunas.supervisao { grid-template-columns: minmax(320px, 420px) 1fr; }
+.duas-colunas.historico { grid-template-columns: 1fr 340px; }
+
+@media (max-width: 760px) {
+  #app .ods-body { flex-direction: column; overflow: auto; }
+  #app .ods-sidebar { width: 100%; border-right: 0; border-bottom: 1px solid var(--borda); }
+  #app .ods-nav-list { flex-direction: row; overflow-x: auto; padding: 4px; }
+  #app .ods-nav-item { white-space: nowrap; padding: 8px 12px; border-left: 0; border-bottom: 3px solid transparent; }
+  #app .ods-nav-item.active { border-bottom-color: var(--acento); }
+  #app .ods-header { flex-wrap: wrap; height: auto; padding: 8px 16px; }
+  #app .ods-main-content.conteudo { padding: 16px; overflow: visible; }
+  #alert-console-host .ods-alert-console { max-height: none; }
+}
+@media (max-width: 900px) { .duas-colunas.supervisao, .duas-colunas.historico { grid-template-columns: 1fr; } }

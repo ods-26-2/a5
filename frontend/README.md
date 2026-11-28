@@ -43,15 +43,37 @@ Entra-se com login; o menu mostra só o que o papel pode usar (o backend é quem
 
 A sessão (token) fica no navegador; se expirar, volta para o login.
 
-## B6 sem interferência
+## Kit B6 (MOD-2)
 
-- `vendor/b6/` é cópia **intocada** do kit (inclui os testes e os demos HTML dele). Para atualizar, troque as pastas.
-- Toda adaptação está em `src/adapters/b6.ts`: ocorrência → timeline do player, saída do editor → polígono da política, e um workaround para o clique direito do ZoneEditor (ver comentário no arquivo).
+O front usa os quatro módulos do kit, copiados sem alterações em `vendor/b6/` (versões em `vendor/b6/LEIA-ME.md`):
 
-## Evidência simulada
+| Módulo | Onde |
+|---|---|
+| B6.1 OverlayPlayer | Supervisão: gravação do alerta com a caixa da pessoa |
+| B6.2 ZoneEditor | Zonas: desenho da área sobre a imagem da câmera |
+| B6.3 AlertConsole | Supervisão: lista de alertas, filtros, Reconhecer/Silenciar/Encerrar e "Reconhecer Todos" |
+| B6.4 AppShell | Casca de todas as telas: cabeçalho e menu lateral |
 
-O S4 mock devolve `https://s4.mock.local/...` (não existe). Enquanto for mock, o front mostra um vídeo de
-demonstração (`VITE_DEMO_VIDEO` para trocar) e avisa na tela. Com um S4 real, a URL é usada como vem.
+- Toda adaptação está em `src/adapters/b6.ts` (ocorrência → cartão do console, já com HTML escapado, porque o console
+  usa `innerHTML`; rotas → menu; ocorrência → timeline do player; saída do editor → polígono).
+- O visual segue o do A5 por cima das classes `ods-*`, em `src/styles.css`. Estão escondidos o painel da Jetson do
+  AppShell (o A5 roda na nuvem e não recebe telemetria da placa) e o botão de tema (as telas do A5 só têm tema
+  escuro).
+- Ajustes por causa do kit (detalhes no `LEIA-ME.md`): `noUnusedLocals` desligado no `tsconfig.json` (variável sem
+  uso no AppShell) e os botões do console restaurados no CSS (o player e o console usam a mesma classe `.ods-btn`).
+
+## Textos da tela
+
+Os nomes que aparecem para o usuário saem de `src/rotulos.ts`: nome do equipamento em vez do código, nome da zona,
+perfis com inicial maiúscula, gravidade e situação em português. Siglas dos componentes (S1, S2, I9…) e códigos de
+contrato não aparecem nas telas. A exceção é o bloco recolhido "Detalhes técnicos" em Políticas, visível só para quem
+configura, que mostra o que foi enviado a cada sistema.
+
+## Gravação (evidência)
+
+Com o S4 real, o clipe chega como `s4://...`, sem endereço para tocar: a Supervisão avisa que há gravação e o Histórico
+mostra "gravada". Com `A5_S4_PLAYBACK_BASE` no backend, o vídeo toca. Em desenvolvimento, o S4 mock devolve
+`https://s4.mock.local/...` e o front mostra um vídeo de demonstração (`VITE_DEMO_VIDEO` para trocar).
 
 ## Para não commitar esta pasta junto com o backend
 

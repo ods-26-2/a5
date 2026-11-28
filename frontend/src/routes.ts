@@ -1,17 +1,17 @@
 import type { Papel } from './types';
 import { ehAdministrador, podeConfigurar, podeVerRelatorios } from './session';
 
-export interface RotaInfo { titulo: string; visivel: (p: Papel) => boolean }
+export interface RotaInfo { titulo: string; icone: string; visivel: (p: Papel) => boolean }
 
 /** Quais telas cada papel enxerga no menu (o backend continua sendo quem autoriza). */
 export const ROTAS: Record<string, RotaInfo> = {
-  '/supervisao': { titulo: 'Supervisão', visivel: () => true },
-  '/zonas': { titulo: 'Zonas', visivel: () => true },
-  '/politicas': { titulo: 'Políticas', visivel: () => true },
-  '/severidade': { titulo: 'Severidade', visivel: () => true },
-  '/epis': { titulo: 'EPIs', visivel: () => true },
-  '/historico': { titulo: 'Histórico', visivel: podeVerRelatorios },
-  '/usuarios': { titulo: 'Usuários', visivel: ehAdministrador },
+  '/supervisao': { titulo: 'Supervisão', icone: '🚨', visivel: () => true },
+  '/zonas': { titulo: 'Zonas', icone: '📍', visivel: () => true },
+  '/politicas': { titulo: 'Políticas', icone: '📋', visivel: () => true },
+  '/severidade': { titulo: 'Alertas', icone: '🔔', visivel: () => true },
+  '/epis': { titulo: 'Equipamentos', icone: '🦺', visivel: () => true },
+  '/historico': { titulo: 'Histórico', icone: '🕘', visivel: podeVerRelatorios },
+  '/usuarios': { titulo: 'Usuários', icone: '👥', visivel: ehAdministrador },
 };
 
 export const rotasVisiveis = (papel: Papel): string[] =>

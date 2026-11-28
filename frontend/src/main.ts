@@ -1,3 +1,5 @@
+import { AppShell } from '../vendor/b6/b6-app-shell/b6_app_shell';
+import { itensDoMenu } from './adapters/b6';
 import './styles.css';
 import { api, definirAoExpirar } from './api';
 import { paginaEpis } from './pages/epis';
@@ -10,6 +12,7 @@ import { paginaUsuarios } from './pages/usuarios';
 import { paginaZonas } from './pages/zonas';
 import { ROTAS, rotaPermitida } from './routes';
 import { encerrarSessao, iniciarSessao, sessao, temSessao } from './session';
+import { PAPEL, nomeDoServico } from './rotulos';
 import { h, limpar } from './ui';
 
 const PAGINAS: Record<string, (el: HTMLElement) => () => void> = {
@@ -37,9 +40,17 @@ function mostrarLogin(aviso?: string) {
 function mostrarApp() {
   limpar(app);
   const u = sessao();
-  const conteudo = h('main', { class: 'conteudo' });
-  const nav = h('nav', { class: 'nav' });
-  const saude = h('span', { class: 'saude', title: 'Verificando…' }, h('i'), 'backend');
+
+  // B6.4 AppShell: casca (cabecalho, menu lateral) do kit de interface. As telas do A5 vao no conteudo dele.
+  const shell = new AppShell({
+    containerId: 'app',
+    appName: 'Segurança · EPI',
+    initialTheme: 'DARK',
+    onNavClick: (rota) => { location.hash = `#${rota}`; },
+  });
+  const conteudo = shell.getMainContainer();
+  conteudo.classList.add('conteudo');
+  const saude = h('span', { class: 'saude', title: 'Verificando…' }, h('i'), 'Verificando…');
 
   const sair = async () => {
     try { await api.logout(); } catch { /* sessão pode já ter expirado */ }
@@ -47,25 +58,23 @@ function mostrarApp() {
     mostrarLogin();
   };
 
-  app.append(
-    h('header', { class: 'topo' },
-      h('div', { class: 'marca' }, h('span', { class: 'logo' }, 'A5'), h('span', null, 'EPI · Segurança')),
-      nav,
-      h('div', { class: 'sessao' }, saude,
-        h('span', { class: 'quem' }, u.nome || u.usuario, h('span', { class: 'chip' }, u.papel)),
-        h('button', { class: 'btn pequeno', onclick: () => void sair() }, 'Sair'))),
-    conteudo);
+  // O cabecalho do AppShell recebe a marca do A5 e a sessao (usuario, perfil, sair).
+  const cabecalho = app.querySelector('.ods-header');
+  cabecalho?.querySelector('.ods-header-title')?.prepend(h('span', { class: 'logo' }, 'A5'));
+  cabecalho?.append(
+    h('div', { class: 'sessao' }, saude,
+      h('span', { class: 'quem' }, u.nome || u.usuario, h('span', { class: 'chip' }, PAPEL[u.papel] ?? u.papel)),
+      h('button', { class: 'btn pequeno', onclick: () => void sair() }, 'Sair')));
 
   function navegar() {
     const pedida = location.hash.replace(/^#/, '') || '/supervisao';
     const rota = rotaPermitida(pedida, u.papel);
     dispose?.();
     limpar(conteudo);
-    limpar(nav);
-    for (const [path, r] of Object.entries(ROTAS)) {
-      if (!r.visivel(u.papel)) continue;
-      nav.append(h('a', { href: `#${path}`, class: path === rota ? 'ativo' : '' }, r.titulo));
-    }
+    const visiveis = Object.entries(ROTAS)
+      .filter(([, r]) => r.visivel(u.papel))
+      .map(([path, r]) => ({ path, titulo: r.titulo, icone: r.icone }));
+    shell.setNavItems(itensDoMenu(visiveis, rota));
     document.title = `${ROTAS[rota].titulo} · A5 EPI`;
     dispose = PAGINAS[rota](conteudo);
   }
@@ -73,12 +82,16 @@ function mostrarApp() {
   async function verificarSaude() {
     try {
       const s = await api.saude();
-      const ruim = Object.entries(s).filter(([, v]) => !v.startsWith('ok'));
-      saude.className = `saude ${ruim.length ? 'ruim' : 'ok'}`;
-      saude.title = Object.entries(s).map(([k, v]) => `${k}: ${v}`).join('\n');
+      const ruins = Object.entries(s).filter(([, v]) => !v.startsWith('ok'));
+      saude.className = `saude ${ruins.length ? 'ruim' : 'ok'}`;
+      saude.lastChild!.textContent = ruins.length ? 'Atenção' : 'Sistema ok';
+      saude.title = Object.entries(s)
+        .map(([k, v]) => `${nomeDoServico(k)}: ${v.startsWith('ok') ? 'funcionando' : 'com problema'}`)
+        .join('\n');
     } catch {
       saude.className = 'saude ruim';
-      saude.title = 'Backend A5 inacessível';
+      saude.lastChild!.textContent = 'Sem conexão';
+      saude.title = 'Não foi possível falar com o servidor do A5.';
     }
   }
 

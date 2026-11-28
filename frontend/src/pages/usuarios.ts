@@ -1,14 +1,15 @@
 import { api } from '../api';
 import { sessao } from '../session';
 import type { Papel, Usuario } from '../types';
+import { PAPEL } from '../rotulos';
 import { h, limpar, toast } from '../ui';
 
 const PAPEIS: Papel[] = ['operador', 'supervisor', 'auditor', 'administrador'];
 const DESCRICAO: Record<Papel, string> = {
   operador: 'acompanha e reconhece alertas',
-  supervisor: 'também desliga alarmes e configura zonas e políticas',
+  supervisor: 'também encerra alertas e configura zonas, políticas e alertas',
   auditor: 'consulta histórico e relatórios',
-  administrador: 'tudo, incluindo EPIs e usuários',
+  administrador: 'tudo, incluindo equipamentos e usuários',
 };
 
 export function paginaUsuarios(root: HTMLElement): () => void {
@@ -17,19 +18,19 @@ export function paginaUsuarios(root: HTMLElement): () => void {
 
   const id = h('input', { type: 'text', placeholder: 'ex.: joana.silva', autocomplete: 'off' });
   const nome = h('input', { type: 'text', placeholder: 'ex.: Joana Silva' });
-  const papel = h('select', null, ...PAPEIS.map((p) => h('option', { value: p }, p)));
+  const papel = h('select', null, ...PAPEIS.map((p) => h('option', { value: p }, PAPEL[p])));
   const senha = h('input', { type: 'password', autocomplete: 'new-password', placeholder: 'mínimo 4 caracteres' });
 
   root.append(
     h('header', { class: 'pagina-topo' },
       h('div', null, h('h1', null, 'Usuários'),
-        h('p', { class: 'sub' }, 'Quem acessa o A5 e com qual papel. O backend decide as permissões a partir do papel da sessão.'))),
+        h('p', { class: 'sub' }, 'Quem acessa o sistema e o que cada perfil pode fazer.'))),
     h('section', { class: 'painel' },
       h('h2', null, 'Novo usuário'),
       h('div', { class: 'grade-campos' },
         h('label', { class: 'campo' }, 'Login', id), h('label', { class: 'campo' }, 'Nome', nome),
-        h('label', { class: 'campo' }, 'Papel', papel), h('label', { class: 'campo' }, 'Senha inicial', senha)),
-      h('p', { class: 'meta' }, ...PAPEIS.map((p) => h('span', null, h('strong', null, p), ` — ${DESCRICAO[p]}. `))),
+        h('label', { class: 'campo' }, 'Perfil', papel), h('label', { class: 'campo' }, 'Senha inicial', senha)),
+      h('p', { class: 'meta' }, ...PAPEIS.map((p) => h('span', null, h('strong', null, PAPEL[p]), ` — ${DESCRICAO[p]}. `))),
       h('div', { class: 'acoes' }, h('button', { class: 'btn primario', onclick: () => void criar() }, 'Cadastrar'))),
     h('section', { class: 'painel' }, tabela),
   );
@@ -47,15 +48,15 @@ export function paginaUsuarios(root: HTMLElement): () => void {
   function render() {
     limpar(tabela);
     tabela.append(h('table', { class: 'tabela' },
-      h('thead', null, h('tr', null, ...['Login', 'Nome', 'Papel', 'Situação', ''].map((t) => h('th', null, t)))),
+      h('thead', null, h('tr', null, ...['Login', 'Nome', 'Perfil', 'Situação', ''].map((t) => h('th', null, t)))),
       h('tbody', null, ...usuarios.map(linha))));
   }
 
   function linha(u: Usuario) {
     const eu = u.id === sessao().usuario;
-    const sel = h('select', { disabled: eu, title: eu ? 'Você não altera o próprio papel.' : '' },
-      ...PAPEIS.map((p) => h('option', { value: p, selected: p === u.papel }, p)));
-    sel.addEventListener('change', () => void atualizar(u.id, { papel: sel.value as Papel }, 'Papel atualizado.'));
+    const sel = h('select', { disabled: eu, title: eu ? 'Você não altera o próprio perfil.' : '' },
+      ...PAPEIS.map((p) => h('option', { value: p, selected: p === u.papel }, PAPEL[p])));
+    sel.addEventListener('change', () => void atualizar(u.id, { papel: sel.value as Papel }, 'Perfil atualizado.'));
     return h('tr', { class: u.ativo ? '' : 'inativo' },
       h('td', { class: 'mono' }, u.id, eu && h('span', { class: 'chip' }, 'você')),
       h('td', null, u.nome),

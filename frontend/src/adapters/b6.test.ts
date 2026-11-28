@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUADRO_INTEIRO, aspectoDaCamera, carregarArea, estadoDoDesenho, fecharArea, pontosSvg, poligonoUnico, resolverEpi, rotuloDaCamera, timelineDaOcorrencia, urlDoVideo } from './b6';
+import { QUADRO_INTEIRO, alertaParaConsole, aspectoDaCamera, escaparHtml, itensDoMenu, carregarArea, estadoDoDesenho, fecharArea, pontosSvg, poligonoUnico, resolverEpi, rotuloDaCamera, timelineDaOcorrencia, urlDoVideo } from './b6';
 import type { EPI, Ocorrencia } from '../types';
 
 const oc = (extra: Partial<Ocorrencia> = {}): Ocorrencia => ({
@@ -14,7 +14,8 @@ describe('timelineDaOcorrencia', () => {
     expect(t.startTime).toBe(1);
     expect(t.endTime).toBe(6);
     expect(t.boxes).toHaveLength(1);
-    expect(t.boxes[0]).toMatchObject({ x: 0.1, y: 0.2, width: 0.3, height: 0.4, label: 'p1 · capacete' });
+    expect(t.boxes[0]).toMatchObject({ x: 0.1, y: 0.2, width: 0.3, height: 0.4, label: 'capacete' });
+    expect(timelineDaOcorrencia(oc(), 'Capacete')[0].boxes[0].label).toBe('Capacete');
   });
   it('sem deteccoes nao ha overlay', () => {
     expect(timelineDaOcorrencia(oc({ deteccoes: [] }))).toEqual([]);
@@ -71,8 +72,10 @@ describe('camera do P6', () => {
     expect(aspectoDaCamera(null)).toBe('16 / 9');
     expect(aspectoDaCamera({ largura: 0, altura: 0 })).toBe('16 / 9');
   });
-  it('rotula a opcao com nome, id e resolucao', () => {
-    expect(rotuloDaCamera(cam)).toBe('Galpão principal (cam-galpao) · 1920x1080');
+  it('rotula a opcao com o nome e a resolucao, sem o codigo', () => {
+    expect(rotuloDaCamera(cam)).toBe('Galpão principal · 1920×1080');
+    expect(rotuloDaCamera({ ...cam, nome: 'cam0', id: 'cam0', largura: 640, altura: 480, coordenadas_s1: 'METERS' }))
+      .toBe('Câmera cam0 · 640×480 · calibrada');
   });
   it('quadro inteiro e o retangulo unitario', () => {
     expect(QUADRO_INTEIRO).toHaveLength(4);
@@ -121,5 +124,32 @@ describe('helpers do editor de zonas (campos internos do B6)', () => {
     expect(e.completedZones[0]).not.toBe(quadrado);
     carregarArea(e, quadrado.slice(0, 2));
     expect(e.completedZones).toEqual([]);
+  });
+});
+
+
+describe('AlertConsole (B6.3)', () => {
+  it('monta a mensagem legivel, com cor e estado do console', () => {
+    const p = alertaParaConsole(oc({ estado: 'ACKNOWLEDGED' }), undefined, 'Capacete', 'Área da cam0');
+    expect(p).toMatchObject({ id: 'a1', severity: 'CRITICAL', status: 'ACKNOWLEDGED', message: 'Alta · Sem Capacete · Área da cam0' });
+    expect(alertaParaConsole(oc({ severidade: 'media' }), undefined, 'x', 'z').severity).toBe('WARNING');
+    expect(alertaParaConsole(oc({ severidade: 'baixa' }), undefined, 'x', 'z').status).toBe('ACTIVE');
+  });
+  it('usa a hora de criacao do alerta quando existe', () => {
+    const alerta = { criado_em: '2026-11-28T10:00:00Z', estado: 'MUTED' } as never;
+    const p = alertaParaConsole(oc(), alerta, 'x', 'z');
+    expect(p.timestamp).toBe(Date.parse('2026-11-28T10:00:00Z'));
+    expect(p.status).toBe('MUTED');
+  });
+  it('escapa o texto (o console usa innerHTML)', () => {
+    expect(escaparHtml('<img src=x onerror=alert(1)> & "a"')).toBe('&lt;img src=x onerror=alert(1)&gt; &amp; &quot;a&quot;');
+    expect(alertaParaConsole(oc(), undefined, '<b>', 'z').message).toContain('&lt;b&gt;');
+  });
+});
+
+describe('AppShell (B6.4)', () => {
+  it('marca a rota ativa', () => {
+    const itens = itensDoMenu([{ path: '/a', titulo: 'A', icone: '1' }, { path: '/b', titulo: 'B', icone: '2' }], '/b');
+    expect(itens).toEqual([{ id: '/a', label: 'A', icon: '1', isActive: false }, { id: '/b', label: 'B', icon: '2', isActive: true }]);
   });
 });

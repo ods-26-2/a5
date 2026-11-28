@@ -105,7 +105,10 @@ app = FastAPI(
 async def _barramento_fora(_, exc: ErroDoBarramento):
     """Broker fora ou sem resposta: 504 se foi falta de reply, 503 nos demais casos."""
     status = 504 if isinstance(exc, TempoEsgotado) else 503
-    return JSONResponse(status_code=status, content={"detail": f"Barramento: {exc}"})
+    logging.getLogger("a5.bus").warning("requisicao recusada por falha do barramento: %s", exc)
+    detalhe = ("Um dos sistemas integrados não respondeu a tempo. Tente de novo em instantes."
+               if status == 504 else "Não foi possível falar com os sistemas integrados agora. Tente de novo em instantes.")
+    return JSONResponse(status_code=status, content={"detail": detalhe, "tecnico": f"Barramento: {exc}"})
 
 
 app.include_router(acessos.router)

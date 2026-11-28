@@ -144,3 +144,4 @@ POST /politica/zonas/zona-producao-1
 - Os dados do A5 ficam no **banco**: por padrão o arquivo `a5.db` (SQLite) na pasta do backend; para outro banco use `A5_DATABASE_URL`. Para zerar, apague o arquivo. O histórico de alertas **não** é guardado no A5: vem do S3 pelo Kafka.
 - Evidência: o S4 manda o clipe como referência `s4://...`. Sem `A5_S4_PLAYBACK_BASE` (endereço HTTP do S4, ainda não divulgado), a tela mostra que o clipe existe, sem vídeo. Só o S4 mock do desenvolvimento usa vídeo de demonstração.
 - Guia completo do backend, mocks e rastreabilidade RF → código: [`docs/GUIA_DE_USO.md`](a5-epi-seguranca/docs/GUIA_DE_USO.md).
+- Roteiro do teste de ponta a ponta na homologação: [`docs/homologacao.md`](a5-epi-seguranca/docs/homologacao.md).

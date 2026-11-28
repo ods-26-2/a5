@@ -14,15 +14,15 @@ export function paginaEpis(root: HTMLElement): () => void {
 
   root.append(
     h('header', { class: 'pagina-topo' },
-      h('div', null, h('h1', null, 'EPIs'),
-        h('p', { class: 'sub' }, 'Catálogo global. Os aliases são os nomes de classe que o detector pode emitir; vale sem diferenciar maiúsculas e acentos. O catálogo vai ao I9 (itens, aliases e a exigência de cada zona).'))),
+      h('div', null, h('h1', null, 'Equipamentos de proteção'),
+        h('p', { class: 'sub' }, 'Os equipamentos que as políticas podem exigir. Só os ativos são verificados pelas câmeras. Os nomes alternativos ajudam a reconhecer o equipamento (sem diferenciar maiúsculas e acentos).'))),
     ...(admin ? [h('section', { class: 'painel' },
-      h('h2', null, 'Novo EPI'),
+      h('h2', null, 'Novo equipamento'),
       h('div', { class: 'grade-campos' },
-        h('label', { class: 'campo' }, 'ID (minúsculas, números e _)', novoId),
+        h('label', { class: 'campo' }, 'Código (minúsculas, números e _)', novoId),
         h('label', { class: 'campo' }, 'Nome', novoNome),
-        h('label', { class: 'campo' }, 'Aliases (separe por vírgula)', novosAliases)),
-      h('div', { class: 'acoes' }, h('button', { class: 'btn primario', onclick: () => void criar() }, 'Adicionar EPI')))] : []),
+        h('label', { class: 'campo' }, 'Nomes alternativos (separe por vírgula)', novosAliases)),
+      h('div', { class: 'acoes' }, h('button', { class: 'btn primario', onclick: () => void criar() }, 'Adicionar equipamento')))] : []),
     h('section', { class: 'painel' }, tabela),
   );
 
@@ -39,7 +39,7 @@ export function paginaEpis(root: HTMLElement): () => void {
   function render() {
     limpar(tabela);
     tabela.append(h('table', { class: 'tabela' },
-      h('thead', null, h('tr', null, ...['ID', 'Nome', 'Aliases', 'Situação', ''].map((t) => h('th', null, t)))),
+      h('thead', null, h('tr', null, ...['Código', 'Nome', 'Nomes alternativos', 'Situação', ''].map((t) => h('th', null, t)))),
       h('tbody', null, ...epis.map(linha))));
   }
 
@@ -54,11 +54,11 @@ export function paginaEpis(root: HTMLElement): () => void {
       h('td', null, admin && h('div', { class: 'acoes' },
         h('button', {
           class: 'btn pequeno',
-          onclick: () => void salvar(e.id, { nome: nome.value.trim(), aliases: listaDeAliases(aliases.value) }, 'EPI salvo.'),
+          onclick: () => void salvar(e.id, { nome: nome.value.trim(), aliases: listaDeAliases(aliases.value) }, 'Equipamento salvo.'),
         }, 'Salvar'),
         h('button', {
           class: `btn pequeno${e.ativo ? ' perigo' : ''}`,
-          onclick: () => void salvar(e.id, { ativo: !e.ativo }, e.ativo ? 'EPI desativado.' : 'EPI reativado.'),
+          onclick: () => void salvar(e.id, { ativo: !e.ativo }, e.ativo ? 'Equipamento desativado: não é mais verificado.' : 'Equipamento reativado.'),
         }, e.ativo ? 'Desativar' : 'Reativar'),
       )));
   }
@@ -76,7 +76,7 @@ export function paginaEpis(root: HTMLElement): () => void {
   async function criar() {
     try {
       await api.criarEpi({ id: novoId.value.trim(), nome: novoNome.value.trim(), aliases: listaDeAliases(novosAliases.value) });
-      toast('EPI adicionado.');
+      toast('Equipamento adicionado.');
       novoId.value = novoNome.value = novosAliases.value = '';
       await carregar();
     } catch (e) {

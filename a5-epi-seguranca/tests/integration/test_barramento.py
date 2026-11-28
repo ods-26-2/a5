@@ -211,7 +211,8 @@ def test_api_responde_504_sem_reply_e_503_com_broker_fora(monkeypatch):
     bus.responder("ods.s3.alert_action.command", "ods.s3.alert_action.reply", lambda env: None)
     c = TestClient(app)
     r = c.post(f"/alertas/{ID}/ack", json={"usuario": "maria"})
-    assert r.status_code == 504 and "Barramento" in r.json()["detail"]
+    assert r.status_code == 504 and "não respondeu a tempo" in r.json()["detail"]
+    assert "Barramento" in r.json()["tecnico"]  # o motivo tecnico segue na resposta (e no log)
     bus.entregas_falham = True
     assert c.post(f"/alertas/{ID}/ack", json={"usuario": "maria"}).status_code == 503
 
@@ -599,7 +600,7 @@ def test_p6_pelo_kafka_lista_as_fontes_da_sessao_e_as_cameras_configuradas(monke
     assert (cams["cam0"].largura, cams["cam0"].altura, cams["cam0"].fonte) == (640, 480, "p6-kafka")
     assert (cams["cam-fixa"].largura, cams["cam-fixa"].altura) == (800, 600)
     frame = p6.obter_frame("cam0")
-    assert frame.largura == 640 and b"REFERENCIA" in frame.conteudo
+    assert frame.largura == 640 and b"IMAGEM DE REFERENCIA" in frame.conteudo
     with pytest.raises(LookupError):
         p6.obter_frame("cam-galpao")
 
