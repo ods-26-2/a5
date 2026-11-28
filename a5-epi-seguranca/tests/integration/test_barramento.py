@@ -633,3 +633,22 @@ def test_envelope_sem_schema_version_e_published_at_e_aceito_como_no_b1():
                         "message_type": "event", "producer": "P6", "payload": {"sources": ["cam0"]}})
     env, motivo = validar_envelope(bruto, {"ods.session.started"})
     assert motivo is None and env["payload"]["sources"] == ["cam0"]
+
+
+
+def test_p6_guarda_as_cameras_vistas_para_sobreviver_a_retencao_do_kafka(monkeypatch):
+    """O broker apaga ods.session.started antigos: a camera ja vista continua na lista depois de reiniciar."""
+    from src.a5.integrations.kafka_clients import P6ClientKafka
+
+    monkeypatch.setattr(settings, "p6_cameras", "")
+    bus = BarramentoMemoria()
+    p6 = P6ClientKafka(bus)
+    bus.injetar("ods.session.started", {"sources": ["cam0"]}, produtor="P6")
+    monkeypatch.setattr(p6, "_ler_cauda", lambda schema, n: [
+        {"source_id": "cam0", "payload": {"image_width": 640, "image_height": 480}}] if schema == "ods.p4.frame" else [])
+    assert [c.id for c in p6.listar_cameras()] == ["cam0"]
+
+    reiniciado = P6ClientKafka(BarramentoMemoria())  # o Kafka nao tem mais nada
+    monkeypatch.setattr(reiniciado, "_ler_cauda", lambda schema, n: [])
+    cams = reiniciado.listar_cameras()
+    assert [(c.id, c.largura, c.altura) for c in cams] == [("cam0", 640, 480)]

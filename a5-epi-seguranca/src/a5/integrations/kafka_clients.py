@@ -264,6 +264,7 @@ class P6ClientKafka(P6Client):
         self._cameras: dict[str, CameraP6] = {}
         self._sem_resolucao: set[str] = set()
         self._historico_lido = False
+        self._carregar_guardadas()
         for item in filter(None, (p.strip() for p in settings.p6_cameras.split(";"))):
             try:
                 cid, nome, tam = (item.split(":") + ["", ""])[:3]
@@ -273,19 +274,52 @@ class P6ClientKafka(P6Client):
                 log.error("A5_P6_CAMERAS: item invalido %r (use id:Nome:LxA)", item)
         bus.assinar("ods.session.started", self._ao_iniciar_sessao)
 
+    # ---- persistencia (o broker apaga mensagens antigas) ----
+    def _carregar_guardadas(self) -> None:
+        from src.a5.db.session import sessao
+        from src.a5.db.tables import CameraP6Row
+
+        try:
+            with sessao() as s:
+                for r in s.query(CameraP6Row).all():
+                    self._cameras[r.id] = CameraP6(id=r.id, nome=r.nome, largura=r.largura, altura=r.altura, fonte="p6-kafka")
+                    if not r.resolucao_conhecida:
+                        self._sem_resolucao.add(r.id)
+        except Exception as exc:  # banco ainda sem a tabela (init_db nao rodou): segue so com o Kafka
+            log.warning("P6: nao foi possivel ler as cameras guardadas: %s", exc)
+
+    def _guardar(self, cam: CameraP6) -> None:
+        from datetime import timezone
+
+        from src.a5.db.session import sessao
+        from src.a5.db.tables import CameraP6Row
+
+        try:
+            with sessao() as s:
+                s.merge(CameraP6Row(id=cam.id, nome=cam.nome, largura=cam.largura, altura=cam.altura,
+                                    resolucao_conhecida=cam.id not in self._sem_resolucao,
+                                    visto_em=datetime.now(timezone.utc)))
+        except Exception as exc:
+            log.warning("P6: nao foi possivel guardar a camera %s: %s", cam.id, exc)
+
     # ---- fontes ----
     def _registrar_fontes(self, fontes) -> None:
+        novas: list[CameraP6] = []
         with self._trava:
             for cid in fontes or []:
                 if isinstance(cid, str) and cid and cid not in self._cameras:
                     largura, altura = self.RESOLUCAO_PADRAO
                     self._cameras[cid] = CameraP6(id=cid, nome=f"Câmera {cid}", largura=largura, altura=altura, fonte="p6-kafka")
                     self._sem_resolucao.add(cid)
+                    novas.append(self._cameras[cid])
+        for cam in novas:
+            self._guardar(cam)
 
     def _ao_iniciar_sessao(self, env: dict) -> None:
         self._registrar_fontes(env["payload"].get("sources"))
 
     def _aplicar_quadros(self, envelopes: list[dict]) -> None:
+        atualizadas: list[CameraP6] = []
         with self._trava:
             for env in envelopes:
                 cid, p = env.get("source_id"), env["payload"]
@@ -293,6 +327,9 @@ class P6ClientKafka(P6Client):
                     cam = self._cameras[cid]
                     self._cameras[cid] = cam.model_copy(update={"largura": int(p["image_width"]), "altura": int(p["image_height"])})
                     self._sem_resolucao.discard(cid)
+                    atualizadas.append(self._cameras[cid])
+        for cam in atualizadas:
+            self._guardar(cam)
 
     def _ler_cauda(self, schema: str, n: int) -> list[dict]:
         return ler_cauda(self._bus, schema, n)

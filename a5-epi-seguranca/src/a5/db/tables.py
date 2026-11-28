@@ -119,3 +119,17 @@ class AjusteRow(Base):
 
     chave: Mapped[str] = mapped_column(String(64), primary_key=True)
     valor: Mapped[dict] = mapped_column(JSON)
+
+
+class CameraP6Row(Base):
+    """Cameras que o P6 ja anunciou no Kafka (ods.session.started / ods.p4.frame). Guardadas porque o broker apaga
+    as mensagens antigas (retencao): sem isso, a camera some da lista quando o A5 reinicia fora de uma sessao."""
+
+    __tablename__ = "cameras_p6"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    nome: Mapped[str] = mapped_column(String(200))
+    largura: Mapped[int] = mapped_column(Integer)
+    altura: Mapped[int] = mapped_column(Integer)
+    resolucao_conhecida: Mapped[bool] = mapped_column(Boolean, default=False)
+    visto_em: Mapped[datetime] = mapped_column(DataHoraUTC)
