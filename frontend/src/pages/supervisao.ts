@@ -34,7 +34,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   let audio: AudioContext | null = null;
   let timerSom: ReturnType<typeof setInterval> | null = null;
   const jaNotificados = new Set<string>();
-  const botaoAvisos = h('button', { class: 'btn pequeno', title: 'Liga o som e as notificações dos alertas que você deve receber', onclick: () => void alternarAvisos() }, 'Ativar som e notificações');
+  const botaoAvisos = h('button', { class: 'btn', title: 'Liga o som e as notificações dos alertas que você deve receber', onclick: () => void alternarAvisos() }, 'Ativar som e notificações');
 
   async function alternarAvisos() {
     avisosAtivos = !avisosAtivos;
@@ -261,5 +261,8 @@ function duracao(segundos: number): string {
   if (segundos < 60) return `${segundos} s`;
   const min = Math.floor(segundos / 60);
   if (min < 60) return `${min} min`;
-  return `${Math.floor(min / 60)} h ${min % 60} min`;
+  const horas = Math.floor(min / 60);
+  if (horas < 24) return `${horas} h ${min % 60} min`;
+  const dias = Math.floor(horas / 24);
+  return dias === 1 ? '1 dia' : `${dias} dias`;
 }

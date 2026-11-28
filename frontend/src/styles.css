@@ -274,3 +274,52 @@ details.doc-i1 pre { max-height: 360px; overflow: auto; padding: 10px; border: 1
   #alert-console-host .ods-alert-console { max-height: none; }
 }
 @media (max-width: 900px) { .duas-colunas.supervisao, .duas-colunas.historico { grid-template-columns: 1fr; } }
+
+/* ---- Tamanhos fixos: a casca nao muda de tela para tela e controles vizinhos tem a mesma altura ---- */
+/* AppShell: o B6 deixa cabecalho e menu encolherem quando o conteudo e largo (tabela, imagem). Aqui
+   eles ficam com tamanho fixo e quem rola e so a area principal. */
+#app .ods-header { flex: 0 0 60px; height: 60px; }
+#app .ods-body { min-height: 0; }
+#app .ods-sidebar { flex: 0 0 220px; width: 220px; }
+#app .ods-main-content { min-width: 0; }
+
+/* Campos: mesma altura para texto, data, numero e lista (o Safari desenha o select nativo mais baixo). */
+input:not([type='checkbox']):not([type='radio']), select {
+  height: 36px; line-height: 20px; padding-top: 0; padding-bottom: 0;
+}
+select {
+  appearance: none; -webkit-appearance: none; padding-right: 30px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--mudo) 50%), linear-gradient(135deg, var(--mudo) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 15px, calc(100% - 10px) 15px;
+  background-size: 5px 5px; background-repeat: no-repeat;
+}
+.campo.mini input:not([type='checkbox']) { height: 32px; }
+
+/* Botoes: dois tamanhos (normal 36px, pequeno 30px), sempre com o texto centralizado. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; padding: 0 14px; line-height: 1; white-space: nowrap; box-sizing: border-box;
+}
+.btn.pequeno { height: 30px; padding: 0 10px; font-size: 12px; }
+.acoes { align-items: center; }
+.linha > .btn, .linha > .campo.inline { flex-shrink: 0; }
+
+/* AlertConsole: barra e acoes dos cartoes com alturas iguais e as acoes em colunas de mesma largura. */
+#alert-console-host .ods-alert-toolbar .ods-filter-btn,
+#alert-console-host .ods-alert-toolbar .ods-btn { height: 30px; padding: 0 10px; font-size: 12px; display: inline-flex; align-items: center; }
+#alert-console-host .ods-alert-actions {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; justify-content: stretch;
+}
+#alert-console-host .ods-alert-actions .ods-btn {
+  height: 30px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  #app .ods-header { flex: 0 0 auto; height: auto; }
+  #app .ods-sidebar { flex: 0 0 auto; width: 100%; }
+}
+/* Dentro de tabelas, campo e botao da mesma linha com a mesma altura. */
+.tabela input:not([type='checkbox']):not([type='radio']), .tabela select, .tabela .btn, .tabela .btn.pequeno { height: 32px; }
+/* Acoes do cartao do console em 2 colunas: 4 botoes = 2x2; numero impar = o ultimo ocupa a linha toda. */
+#alert-console-host .ods-alert-actions { grid-template-columns: 1fr 1fr; }
+#alert-console-host .ods-alert-actions .ods-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
