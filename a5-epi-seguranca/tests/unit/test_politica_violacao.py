@@ -50,6 +50,7 @@ def test_definir_politica_publica_zona_regras_e_catalogo_direto_aos_destinos():
     esperado = poligono_em_metros(cal.homography_px_to_m, [(960.0, 270.0), (1920.0, 270.0), (1440.0, 1080.0)])
     assert z.zones[0].polygon == esperado
     assert (z.zones[0].enter_hysteresis_ms, z.zones[0].exit_hysteresis_ms) == (500, 1500)
+    assert z.zones[0].classes == ["pessoa"]  # so a pessoa ocupa a zona (o I2 tambem rastreia capacete e colete)
 
     # I9 recebe PPE_CATALOG com itens e exigencia por zona, sem body_part
     descritor, cat = get_i9_client().publicados[-1]

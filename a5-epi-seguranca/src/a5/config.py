@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     # Histerese de entrada/saida das zonas enviadas ao S1 (ZONES, em ms). Valores assumidos.
     zona_histerese_entrada_ms: int = 500
     zona_histerese_saida_ms: int = 1500
+    # Classes do I2 que ocupam as zonas (ZONES `classes`), separadas por virgula. Nome exato que o I2 publica
+    # (em 02/12: "pessoa"). Vazio = todas as classes.
+    zona_classes: str = "pessoa"
 
     # RF9: com True, as rotas de acao exigem login (token Bearer). Com False, ainda
     # aceitam chamadas sem token (usuario/papel no corpo), como antes.

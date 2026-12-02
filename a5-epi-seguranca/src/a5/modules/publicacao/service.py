@@ -153,6 +153,7 @@ class PublicacaoService:
                         zone_id=z.id, name=z.nome or z.id, polygon=poligono,
                         enter_hysteresis_ms=settings.zona_histerese_entrada_ms,
                         exit_hysteresis_ms=settings.zona_histerese_saida_ms,
+                        classes=[c.strip() for c in settings.zona_classes.split(",") if c.strip()] or None,
                     ))
             except ValueError as exc:
                 erros[f"zones-a5-{camera}"] = f"Nao foi possivel converter a zona pela homografia de {camera}: {exc}"

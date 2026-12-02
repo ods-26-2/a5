@@ -36,7 +36,10 @@ class ZonaS1(BaseModel):
     polygon: list[list[float]]
     enter_hysteresis_ms: int
     exit_hysteresis_ms: int
-    # max_occupancy e classes sao opcionais no 6c e o A5 nao os usa (classes ausente = todas)
+    # Classes do I2 que contam como ocupante (opcional no 6c; ausente = todas). O S1 pediu (02/12): na cadeia do
+    # VER3 o I2 rastreia tambem capacete e colete, que nao podem contar como pessoas na zona.
+    classes: list[str] | None = None
+    # max_occupancy e opcional no 6c e o A5 nao usa
 
 
 class ConteudoZones(BaseModel):
