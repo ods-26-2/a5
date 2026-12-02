@@ -98,9 +98,11 @@ function mostrarApp() {
     dispose = PAGINAS[rota](conteudo);
   }
 
+  let falhasSaude = 0;
   async function verificarSaude() {
     try {
       const s = await api.saude();
+      falhasSaude = 0;
       const ruins = Object.entries(s).filter(([, v]) => !v.startsWith('ok'));
       saude.className = `saude ${ruins.length ? 'ruim' : 'ok'}`;
       saude.lastChild!.textContent = ruins.length ? 'Atenção' : 'Sistema ok';
@@ -108,6 +110,8 @@ function mostrarApp() {
         .map(([k, v]) => `${nomeDoServico(k)}: ${v.startsWith('ok') ? 'funcionando' : 'com problema'}`)
         .join('\n');
     } catch {
+      // Uma falha isolada (rede oscilando) não muda o indicador; duas seguidas, sim.
+      if (++falhasSaude < 2) { setTimeout(() => void verificarSaude(), 5_000); return; }
       saude.className = 'saude ruim';
       saude.lastChild!.textContent = 'Sem conexão';
       saude.title = 'Não foi possível falar com o servidor do A5.';

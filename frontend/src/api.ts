@@ -45,7 +45,7 @@ async function fetchAutenticado(path: string, init?: RequestInit): Promise<Respo
       },
     });
   } catch {
-    throw new ApiError('Não foi possível falar com o backend A5 (ele está rodando em :8000?).', 0);
+    throw new ApiError('Sem conexão com o servidor do A5. Confira a internet e tente de novo.', 0);
   }
   if (!resp.ok) {
     let detail: unknown;

@@ -152,10 +152,10 @@ export function estadoNoConsole(estado: string | undefined): AlertStatus {
  * fica escondido no CSS (a cor da faixa e o texto da mensagem ja dizem a gravidade).
  */
 export function alertaParaConsole(
-  o: Ocorrencia, alerta: Alerta | undefined, nomeEpi: string, nomeZona: string,
+  o: Ocorrencia, alerta: Alerta | undefined, oQue: string, nomeZona: string,
 ): AlertPayload {
   const quando = alerta?.criado_em ? Date.parse(alerta.criado_em) : NaN;
-  const mensagem = `${SEVERIDADE[o.severidade] ?? o.severidade} · Sem ${nomeEpi} · ${nomeZona}`;
+  const mensagem = `${SEVERIDADE[o.severidade] ?? o.severidade} · ${oQue} · ${nomeZona}`;
   return {
     id: o.alerta_id,
     severity: SEVERIDADE_CONSOLE[o.severidade] ?? 'WARNING',

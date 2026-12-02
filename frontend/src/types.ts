@@ -147,6 +147,9 @@ export interface Alerta {
   /** user:/group:/role:<id> do ROUTING. Som e push so tocam para quem esta aqui. */
   destinatarios?: string[];
   canais?: CanalAlerta[];
+  /** Texto do S3. Usado quando o alerta nao traz EPI (ex.: alertas de teste do S3). */
+  titulo?: string;
+  mensagem?: string;
 }
 
 /** Alerta do historico (vem do S3, em qualquer estado), com quem agiu e a evidencia (S4). */

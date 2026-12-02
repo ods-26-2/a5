@@ -130,7 +130,7 @@ describe('helpers do editor de zonas (campos internos do B6)', () => {
 
 describe('AlertConsole (B6.3)', () => {
   it('monta a mensagem legivel, com cor e estado do console', () => {
-    const p = alertaParaConsole(oc({ estado: 'ACKNOWLEDGED' }), undefined, 'Capacete', 'Área da cam0');
+    const p = alertaParaConsole(oc({ estado: 'ACKNOWLEDGED' }), undefined, 'Sem Capacete', 'Área da cam0');
     expect(p).toMatchObject({ id: 'a1', severity: 'CRITICAL', status: 'ACKNOWLEDGED', message: 'Alta · Sem Capacete · Área da cam0' });
     expect(alertaParaConsole(oc({ severidade: 'media' }), undefined, 'x', 'z').severity).toBe('WARNING');
     expect(alertaParaConsole(oc({ severidade: 'baixa' }), undefined, 'x', 'z').status).toBe('ACTIVE');

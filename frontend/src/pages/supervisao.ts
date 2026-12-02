@@ -26,7 +26,9 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   let seq = 0; // só a busca mais recente atualiza a tela (poll, filtro e ações se cruzam)
 
   const epi = (codigo: string) => nomeDoEpi(codigo, epis);
-  const nomeZona = (id: string) => nomeDaZona(id, zonas);
+  const nomeZona = (id: string) => (id ? nomeDaZona(id, zonas) : 'zona não informada');
+  // Alerta sem EPI (ex.: os alertas de teste do S3, que não trazem contexto): mostra o título que o S3 mandou.
+  const oQue = (codigo: string, titulo?: string) => (codigo ? `Sem ${epi(codigo)}` : titulo || 'Alerta');
 
   // Som e notificações (a central de alertas só diz os canais; quem toca é esta tela).
   // O navegador exige um clique do usuário para liberar som e notificações.
@@ -85,7 +87,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       const chave = chaveDeNotificacao(a);
       if (jaNotificados.has(chave)) continue;
       jaNotificados.add(chave);
-      new Notification(`Alerta de EPI · ${SEVERIDADE[a.severidade] ?? a.severidade}`, { body: `Sem ${epi(a.epi)} · ${nomeZona(a.zona_id)}`, tag: a.alerta_id });
+      new Notification(`Alerta de EPI · ${SEVERIDADE[a.severidade] ?? a.severidade}`, { body: `${oQue(a.epi, a.titulo)} · ${nomeZona(a.zona_id)}`, tag: a.alerta_id });
     }
   }
 
@@ -93,12 +95,16 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   const hostConsole = h('div', { id: 'alert-console-host' });
   const painel = h('section', { class: 'painel detalhe' });
   const info = h('div', { class: 'detalhe-info' });
+  // Uma busca que falhou por rede (Wi-Fi, proxy) não apaga a tela: mantém o que já estava e avisa aqui.
+  const avisoConexao = h('p', { class: 'aviso', hidden: true }, 'Sem conexão com o servidor do A5. Mostrando os últimos dados; tentando de novo…');
+  let carregouUmaVez = false;
 
   root.append(
     h('header', { class: 'pagina-topo' },
       h('div', null, h('h1', null, 'Supervisão'), h('p', { class: 'sub' }, 'Pessoas sem o EPI exigido, em tempo quase real, com a gravação do momento.')),
       h('div', { class: 'linha' }, botaoAvisos, h('label', { class: 'campo inline' }, 'Zona', seletorZona)),
     ),
+    avisoConexao,
     h('div', { class: 'duas-colunas supervisao' }, h('aside', { class: 'coluna-console' }, hostConsole), painel),
   );
 
@@ -134,6 +140,8 @@ export function paginaSupervisao(root: HTMLElement): () => void {
         zonas.length ? Promise.resolve(zonas) : api.zonas(true),
       ]);
       if (minha !== seq) return;
+      carregouUmaVez = true;
+      avisoConexao.hidden = true;
       ocorrencias = oc.sort(
         (a, b) => PESO[b.severidade] - PESO[a.severidade] || a.alerta_id.localeCompare(b.alerta_id),
       );
@@ -141,16 +149,18 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       politicas = po;
       epis = ep;
       zonas = zs;
-      oc.forEach((o) => zonasConhecidas.add(o.zona_id));
+      oc.forEach((o) => { if (o.zona_id) zonasConhecidas.add(o.zona_id); });
       po.forEach((p) => zonasConhecidas.add(p.zona.id));
       opcoesDeZona();
       atualizarAvisos();
       consoleB6.loadAlerts(ocorrencias.map((o) =>
-        alertaParaConsole(o, alertas.get(o.alerta_id), epi(o.epi), nomeZona(o.zona_id))));
+        alertaParaConsole(o, alertas.get(o.alerta_id), oQue(o.epi, alertas.get(o.alerta_id)?.titulo), nomeZona(o.zona_id))));
       if (selecionada && !ocorrencias.some((o) => o.alerta_id === selecionada)) selecionada = null;
       if (selecionada) renderInfo();
       else renderVazio();
     } catch (e) {
+      if (minha !== seq) return;
+      if (carregouUmaVez && e instanceof ApiError && e.status === 0) { avisoConexao.hidden = false; return; }
       limpar(painel);
       painel.append(h('p', { class: 'erro' }, e instanceof Error ? e.message : String(e)));
     }
@@ -180,7 +190,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
     ]);
     if (src) {
       const player = new OverlayPlayer({ containerId: 'player-host', videoUrl: src, autoPlay: false });
-      player.loadMetadataTimeline(timelineDaOcorrencia(o, `Sem ${epi(o.epi)}`));
+      player.loadMetadataTimeline(timelineDaOcorrencia(o, oQue(o.epi, alertas.get(o.alerta_id)?.titulo)));
     }
     renderInfo();
     painel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -197,7 +207,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
 
     limpar(info);
     append(info, [
-      h('div', { class: 'linha' }, h('h2', null, `Sem ${epi(o.epi)}`), badge(o.severidade)),
+      h('div', { class: 'linha' }, h('h2', null, oQue(o.epi, a?.titulo)), badge(o.severidade)),
       h('p', { class: 'meta' }, nomeZona(o.zona_id),
         a ? ` · desde ${dataHora(a.criado_em)}` : '',
         ha !== null && ha !== undefined ? ` · há ${duracao(ha)}` : ''),
@@ -206,8 +216,10 @@ export function paginaSupervisao(root: HTMLElement): () => void {
         a?.silenciado && h('span', { class: 'chip mudo' }, a.silenciado_ate ? `silenciado até ${new Date(a.silenciado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'silenciado'),
         (o.evento_encerrado || a?.evento_encerrado) && h('span', { class: 'chip', title: 'A pessoa voltou a usar o EPI. O alerta continua aberto até alguém encerrá-lo.' }, 'situação normalizada')),
 
-      h('h3', null, 'O que a zona exige'),
-      politica
+      !o.epi && a?.mensagem && h('p', null, a.mensagem),
+
+      o.zona_id && h('h3', null, 'O que a zona exige'),
+      !o.zona_id ? null : politica
         ? h('div', { class: 'chips' },
             ...politica.equipamentos_obrigatorios.map((e) =>
               h('span', { class: `chip${e.epi_id === violado ? ' alerta' : ''}` }, epi(e.epi_id))))
