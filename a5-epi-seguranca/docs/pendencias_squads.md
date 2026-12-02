@@ -10,6 +10,9 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 
 - **S2:** entrou no broker da nuvem por volta de 14:46 UTC e **respondeu OK às regras do A5** (`rules-a5-2`, 14:55:27
   UTC). Ainda não gerou nenhum `ods.s2.event`: o `ods.s2.entity` só traz `entities: []`.
+- **S3 (resposta de 02/12):** o alerta real traz `context` (zona, EPI, pessoa, duração) e o `clip_id` quando o S4
+  manda o clipe com o `event_id` do evento do S2; se o clipe chegar depois, o S3 republica o alerta. O S3 não lê o
+  registro: usa uma cópia do `routing-a5-1` (avisar se o ROUTING mudar). As caixas não vêm do S2.
 - **S3:** teste conjunto feito. Os alertas de teste chegaram, e Reconhecer e Silenciar pela tela do A5 voltaram OK.
 - **S4:** o vídeo do clipe abre na tela do A5 pelo `clip_id` (rota `/api/v1/clips/{id}/media`), testado com um clipe
   real.
@@ -25,8 +28,8 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 | SIS-1 (P3) | `source_id` fixo, resolução, vídeo de ≥ 15 s e horário do teste | Máxima |
 | S2 | Regras OK; falta `ods.s2.event`; como o S2 sabe a zona da pessoa | Máxima |
 | S1 | Aceitar `http(s)` no `uri`, `ods.s1.zone_occupancy` vazio, zona da câmera nova | Alta |
-| S3 | `clip_id` e `context` nos alertas reais; ROUTING | Alta |
-| S4 | Gravação automática no evento do A5; nome da resposta; endereço fixo | Média |
+| S3 | Respondido (02/12): `clip_id` e `context` confirmados; falta encerrar os alertas de teste e acompanhar o primeiro real | Média |
+| S4 | **`event_id` no clipe** (sem ele o alerta não traz `clip_id`); nome da resposta; endereço fixo | Alta |
 | P6 / TRA-2 | `ods.session.started`, `epi.mp4` no banco de cenários, matriz de aprovação | Média |
 | I9 (VER-3) | Resolvido: confirmação por escrito recebida em 02/12, 16:56 UTC | — |
 | I3 | Calibração da câmera nova | Baixa |
@@ -126,6 +129,9 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 > Encerrar.
 
 ## 5. S4 · Gravação de evidências
+
+*Novo (02/12, resposta do S3): os clipes do S4 chegam com `event_id: null` (conferido no broker). O S3 só liga o clipe
+ao alerta pelo `event_id` do evento do S2. Sem isso, o alerta real chega sem vídeo.*
 
 **Para:** S4 · **Prioridade:** Média
 
