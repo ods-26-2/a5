@@ -136,7 +136,7 @@ class GestaoAlertasService:
             reconhecido_em=alerta.acknowledged_at,
             encerrado_por=alerta.closed_by,
             encerrado_em=alerta.closed_at,
-            evidencia_url=self._s4.url_de_reproducao(clipe.media_uri) if clipe else None,
+            evidencia_url=self._s4.url_de_reproducao(clipe.media_uri, clipe.clip_id) if clipe else None,
         )
 
     def historico(

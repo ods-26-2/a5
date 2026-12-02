@@ -24,8 +24,8 @@ class S4Client(ABC):
         ...
 
     @abstractmethod
-    def url_de_reproducao(self, media_uri: str) -> str:
-        """Endereco que o front usa no <video> para uma media_uri."""
+    def url_de_reproducao(self, media_uri: str, clip_id: str | None = None) -> str:
+        """Endereco que o front usa no <video> para o clipe (media_uri e clip_id do descritor)."""
 
 
 class S4ClientMock(S4Client):
@@ -43,7 +43,7 @@ class S4ClientMock(S4Client):
             expires_at=self.INICIO + timedelta(days=30),
         )
 
-    def url_de_reproducao(self, media_uri: str) -> str:
+    def url_de_reproducao(self, media_uri: str, clip_id: str | None = None) -> str:
         return media_uri.replace("s4://", "https://s4.mock.local/", 1)
 
 

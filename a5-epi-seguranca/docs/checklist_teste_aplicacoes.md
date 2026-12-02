@@ -9,7 +9,7 @@ Legenda: **ok** = atendido e com prova; **parcial** = existe, falta prova ou um 
 |---|---|---|
 | Publica o catálogo de EPI (PPE_CATALOG) | **ok** | `ppe-a5-9` no registro; o I9 publica com `catalog_version: ppe-a5-9` |
 | Publica as zonas (ZONES) | **ok** | `zones-a5-cam0-3`; grupo `S1-zonas-a5` lê. A zona está na `cam0`, e a cadeia I1 → I9 roda em `inf-VER3-<hora>` (ver pendências do P3) |
-| Publica as regras de violação (RULES) | **parcial** | `rules-a5-2` sai depois do deploy (código pronto, 145 testes). O S2 nunca respondeu: `rules-a5` ainda não está no registro da VM |
+| Publica as regras de violação (RULES) | **parcial** | `rules-a5-2` no registro e anunciada desde 02/12 13:49 UTC (commit `9616837`). O S2 nunca respondeu ao comando |
 | Avisa pela S3, com som e tela | **parcial** | ROUTING `routing-a5-1` publicado; som e notificação na Supervisão (HTTPS). Nenhum alerta real: sem `ods.s2.event`, o S3 não cria alerta |
 | Um profissional pode desligar o alarme | **parcial** | CLOSE pelo `ods.s3.alert_action.command` (testado com alertas de teste do S3); `closed_by/at` vêm do S3 para o Histórico. Falta repetir com alerta real |
 | Front de supervisão com a imagem da ocorrência (S4) e a descrição | **parcial** | Descrição e consulta de clipe ok. O S4 não divulga endereço HTTP: a tela diz que a gravação existe, sem vídeo |
@@ -26,9 +26,9 @@ Legenda: **ok** = atendido e com prova; **parcial** = existe, falta prova ou um 
 
 | Item | Situação | Observação |
 |---|---|---|
-| Log com horário UTC, `message_id`, `correlation_id` e erro, na saída padrão | **ok (depois do deploy)** | Formato `2026-12-02T13:33:25.507Z INFO a5.bus: publicada schema=... message_id=... correlation_id=...`; uma linha por mensagem publicada, recebida e por reply |
+| Log com horário UTC, `message_id`, `correlation_id` e erro, na saída padrão | **ok** (no ar desde 02/12 13:49 UTC) | Formato `2026-12-02T13:33:25.507Z INFO a5.bus: publicada schema=... message_id=... correlation_id=...`; uma linha por mensagem publicada, recebida e por reply |
 | Envelope completo | **ok** | O A5 só publica eventos de serviço (anúncio), comandos e consultas: não tem `captured_at`, `session_id` nem `sequence` (não captura vídeo). O anúncio leva `artifact_version` no envelope (depois do deploy) |
-| Versão anotada | **parcial** | Commit: fazer commit/push das mudanças de 02/12 e anotar o hash. Artefatos hoje: `ppe-a5-9`, `zones-a5-cam0-3`, `routing-a5-1`, `rules-a5-2` (depois do deploy) |
+| Versão anotada | **ok** | Commit `9616837` (no ar na VM). Artefatos: `ppe-a5-9`, `zones-a5-cam0-3`, `routing-a5-1`, `rules-a5-2` |
 | Tópicos que publica e lê, com o nome da Especificação 1.0 | **ok** | [`kafka.md`](kafka.md). Divergência conhecida: o S4 responde em `ods.s4.clip.query.reply`, o b1 diz `ods.s4.clip.reply` |
 | Gabarito do vídeo | **falta** | Anotar à mão, no vídeo do VER3 (`epi.mp4`): de que segundo a que segundo cada pessoa está sem capacete/colete, e quantos alertas devem sair |
 

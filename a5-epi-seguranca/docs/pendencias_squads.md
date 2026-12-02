@@ -11,7 +11,7 @@ volta das 10h.
 - **S2:** continua sem nenhuma mensagem no broker da nuvem. A mensagem passou a incluir as regras novas (`rules-a5-2`).
 - **Novo, SIS-1 (P3):** a cadeia I1 → I9 roda com um `source_id` que muda a cada disparo e com só ~3 s de vídeo. Isso
   impede o alerta do A5, mesmo com o S2 no ar.
-- **I9:** as regras foram recalibradas pelo I9 (confiança 0,30/0,40); o código está pronto, falta o deploy na VM. Os
+- **I9:** as regras foram recalibradas pelo I9 (confiança 0,30/0,40) e estão no ar desde 13:49 UTC (`rules-a5-2`). Os
   dois I9 foram explicados: o da nuvem (`ods-i9`) é o oficial e o da Jetson (`I9-inf`) será desligado. Pelo roteiro de
   02/12, porém, a camada 2 roda na Jetson (ver a seção 3).
 - **TRA-1:** a retenção de ~1 dia apagou os anúncios do A5. O A5 passou a reanunciar a cada 10 min.
@@ -115,18 +115,14 @@ volta das 10h.
 
 > Obrigado pelas respostas!
 >
-> **Deploy.** Vocês têm razão: o backend da nuvem ainda está na versão antiga. Por isso os comandos seguem como
-> `rules-a5-1` e o registro responde 404 para `rules-a5/2`. O código está pronto e testado. Assim que for implantado
-> na VM, sai:
+> **Deploy feito (02/12, 13:49 UTC, commit `9616837`).** Vocês tinham razão: a VM estava na versão antiga. Agora:
 >
-> - regras em **`rules-a5-2`** com `min_confidence` 0,30, `uncertain_below` 0,40, `min_duration_ms` 10 000 e
->   `debounce_ms` 2000;
-> - artefato RULES em `http://136.111.254.249:8095/registro/rules-a5/2`, anunciado em `ods.artifact.published` sem
->   esperar o S2;
-> - comando na partida e quando as regras mudam, repetido só sem resposta e com o mesmo `message_id`;
-> - reanúncio de todos os artefatos (catálogo incluído) a cada 10 min.
->
-> Avisamos aqui quando estiver no ar.
+> - `http://136.111.254.249:8095/registro/rules-a5/2` responde com o JSON que vocês pediram (0,30/0,40, 10 000 ms,
+>   2000 ms); `rules-a5/1` responde 410;
+> - `ods.artifact.published` recebeu `rules-a5-2` às 13:49:05 e o reanúncio de `ppe-a5-9`, `routing-a5-1`,
+>   `rules-a5-2` e `zones-a5-cam0-3` às 13:49:29. O reanúncio se repete a cada 10 min;
+> - o comando `rules-a5-2` saiu às 13:49:08 (`message_id` `7c899ed7…`). O S2 ainda não responde, e as repetições
+>   usam o mesmo `message_id`.
 >
 > **`required` por zona.** Entendido: o I9 publica todos os EPIs exigidos em alguma zona, e o S2 filtra pela zona da
 > pessoa, que vem do S1. Então o S1 precisa casar a pessoa com a `zona-cam0`, o que depende do mesmo `source_id`

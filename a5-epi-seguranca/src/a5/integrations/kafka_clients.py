@@ -199,11 +199,17 @@ class S4ClientKafka(S4Client):
             self._clipes[clip_id] = clipe
         return clipe
 
-    def url_de_reproducao(self, media_uri: str) -> str:
-        """Com A5_S4_PLAYBACK_BASE, s4://... vira um endereco HTTP. Sem isso devolve a propria referencia (s4://...):
-        o 6c nao define como reproduzir e o front mostra que o clipe existe, sem video de demonstracao."""
-        if settings.s4_playback_base:
-            return media_uri.replace("s4://", settings.s4_playback_base.rstrip("/") + "/", 1)
+    def url_de_reproducao(self, media_uri: str, clip_id: str | None = None) -> str:
+        """Endereco HTTP do clipe, por A5_S4_PLAYBACK_BASE. O S4 serve a midia por clip_id
+        (`GET /api/v1/clips/{clip_id}/media`, 02/12/2026); o s4://... e so uma referencia interna. Com `{clip_id}` na
+        base, o endereco e montado pelo clip_id (ex.: `/s4-midia/{clip_id}/media`, repassado pelo nginx do front, para
+        o navegador nao bloquear video HTTP numa pagina HTTPS). Sem `{clip_id}`, a base troca o prefixo s4://.
+        Sem base, devolve a propria referencia: o front mostra que o clipe existe, sem video."""
+        base = settings.s4_playback_base
+        if base and "{clip_id}" in base:
+            return base.replace("{clip_id}", clip_id) if clip_id else media_uri
+        if base:
+            return media_uri.replace("s4://", base.rstrip("/") + "/", 1)
         return media_uri
 
 

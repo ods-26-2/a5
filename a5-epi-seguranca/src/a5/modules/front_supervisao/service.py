@@ -54,7 +54,7 @@ class FrontSupervisaoService:
                         f"'{a.pessoa_id}' na zona '{a.zona_id}', ha {_duracao(segundos)}."
                     ),
                     em_violacao_ha_segundos=segundos,
-                    evidencia_url=self._s4.url_de_reproducao(clipe.media_uri) if clipe else None,
+                    evidencia_url=self._s4.url_de_reproducao(clipe.media_uri, clipe.clip_id) if clipe else None,
                     evidencia_inicio_seg=0.0 if clipe else None,
                     evidencia_fim_seg=(clipe.end_at - clipe.start_at).total_seconds() if clipe else None,
                     estado=a.estado,

@@ -47,7 +47,8 @@ services:
       A5_REGRA_UNCERTAIN_BELOW: ${A5_REGRA_UNCERTAIN_BELOW:-0.40}
       A5_EXIGIR_LOGIN: ${A5_EXIGIR_LOGIN:-false}
       A5_ADMIN_SENHA: ${A5_ADMIN_SENHA:-}
-      A5_S4_PLAYBACK_BASE: ${A5_S4_PLAYBACK_BASE:-}
+      # Video do clipe pelo nginx do front (/s4-midia/ -> S4 /api/v1/clips/); o S4 serve por clip_id.
+      A5_S4_PLAYBACK_BASE: ${A5_S4_PLAYBACK_BASE:-/s4-midia/{clip_id}/media}
     volumes:
       - a5-data:/data
     ports:

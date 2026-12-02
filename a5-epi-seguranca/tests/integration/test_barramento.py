@@ -290,6 +290,10 @@ def test_url_de_reproducao_usa_a_base_configurada(monkeypatch):
     assert s4.url_de_reproducao("s4://clips/c.mp4") == "s4://clips/c.mp4"  # sem base: a referencia, sem video falso
     monkeypatch.setattr(settings, "s4_playback_base", "http://s4.lab:9000/media/")
     assert s4.url_de_reproducao("s4://clips/c.mp4") == "http://s4.lab:9000/media/clips/c.mp4"
+    # rota real do S4 (02/12): por clip_id, repassada pelo nginx do front
+    monkeypatch.setattr(settings, "s4_playback_base", "/s4-midia/{clip_id}/media")
+    assert s4.url_de_reproducao("s4://clips/c.mp4", "abc-123") == "/s4-midia/abc-123/media"
+    assert s4.url_de_reproducao("s4://clips/c.mp4") == "s4://clips/c.mp4"  # sem clip_id: so a referencia
 
 
 # ---- registro de artefatos e RULES do 6c -----------------------------------------------
