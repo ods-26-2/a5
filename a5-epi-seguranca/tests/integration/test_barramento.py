@@ -231,27 +231,34 @@ def test_artefato_e_anunciado_em_artifact_published_com_o_descritor():
 def _regras():
     return ConteudoRegras(artifact_version="rules-a5-3", rules=[RegraS2(
         rule_id="a5-galpao-solda-luva", zone_id="galpao-solda", equipment_item="luva",
-        min_confidence=0.70, uncertain_below=0.85, min_duration_ms=5000, debounce_ms=2000)])
+        min_confidence=0.30, uncertain_below=0.40, min_duration_ms=5000, debounce_ms=2000)])
 
 
-def test_regras_vao_por_comando_ao_s2_e_so_depois_da_reply_ok_a_versao_e_anunciada():
+def test_regras_vao_por_comando_ao_s2_com_o_message_id_pedido():
     bus = BarramentoMemoria()
     bus.responder("ods.s2.rules.command", "ods.s2.rules.reply", lambda env: {"status": "OK", "applied_rule_ids": [r["rule_id"] for r in env["payload"]["rules"]]})
-    reply = S2ClientKafka(bus).enviar_regras(_descritor("RULES"), _regras())
+    mid = "8c1a7e2b-0d3f-4a5b-9c6d-7e8f9a0b1c2d"
+    reply = S2ClientKafka(bus).enviar_regras(_regras(), message_id=mid)
     assert reply.status == "OK" and reply.applied_rule_ids == ["a5-galpao-solda-luva"]
-    esquemas = [m["schema"] for m in bus.publicadas]
-    assert esquemas == ["ods.s2.rules.command", "ods.artifact.published"]
-    regra = bus.publicadas[0]["payload"]["rules"][0]
-    assert (regra["min_confidence"], regra["uncertain_below"]) == (0.70, 0.85)  # obrigatorios no 6c
-    assert bus.publicadas[0]["target"] == "S2"
+    assert [m["schema"] for m in bus.publicadas] == ["ods.s2.rules.command"]  # o anuncio e outro passo
+    cmd = bus.publicadas[0]
+    assert cmd["message_id"] == mid and cmd["target"] == "S2"
+    regra = cmd["payload"]["rules"][0]
+    assert (regra["min_confidence"], regra["uncertain_below"]) == (0.30, 0.40)  # obrigatorios no 6c
 
 
-def test_s2_recusa_as_regras_e_nada_e_anunciado():
+def test_s2_recusa_as_regras():
     bus = BarramentoMemoria()
     bus.responder("ods.s2.rules.command", "ods.s2.rules.reply", lambda env: {"status": "ERROR", "error": {"code": "UNKNOWN_ZONE", "message": "x"}})
-    reply = S2ClientKafka(bus).enviar_regras(_descritor("RULES"), _regras())
+    reply = S2ClientKafka(bus).enviar_regras(_regras())
     assert (reply.status, reply.error_code) == ("ERROR", "UNKNOWN_ZONE")
     assert [m["schema"] for m in bus.publicadas] == ["ods.s2.rules.command"]
+
+
+def test_artefato_rules_e_anunciado_pelo_cliente_do_s2():
+    bus = BarramentoMemoria()
+    S2ClientKafka(bus).anunciar_regras(_descritor("RULES"))
+    assert [(m["schema"], m["payload"]["kind"]) for m in bus.publicadas] == [("ods.artifact.published", "RULES")]
 
 
 # ---- S4 --------------------------------------------------------------------------------
@@ -296,7 +303,7 @@ def test_registro_serve_o_conteudo_da_versao_vigente():
     assert d["uri"] == "registry://a5/rules-a5/1"  # padrao: sem endereco publico configurado
     r = c.get("/registro/rules-a5/1")
     assert r.status_code == 200 and r.headers["x-artifact-version"] == "rules-a5-1"
-    assert r.json()["rules"][0]["min_confidence"] == 0.70
+    assert r.json()["rules"][0]["min_confidence"] == 0.30
     assert c.get("/registro/rules-a5/9").status_code == 410
     assert c.get("/registro/nao-existe/1").status_code == 404
 
@@ -550,36 +557,91 @@ def test_reply_do_s4_segue_o_schema_configurado(monkeypatch):
 
 # ---- RULES com o S2 fora: a API nao espera e as tentativas nao enchem o topico ----------
 
-def test_rules_pelo_kafka_ficam_pendentes_na_api_e_o_backoff_segura_o_reenvio(monkeypatch):
+def _servico_s2_kafka(monkeypatch, bus, regras=None):
     from src.a5.modules.publicacao import service as pub
 
-    monkeypatch.setattr(pub, "_rules_falhas", {"n": 0, "proxima": 0.0, "hash": None})
+    servico = pub.PublicacaoService(s2=S2ClientKafka(bus))
+    monkeypatch.setattr(servico, "montar_regras", lambda: regras if regras is not None else _regras().rules)
+    return pub, servico
+
+
+def _do_s2(bus, schema):
+    return [m for m in bus.publicadas if m["schema"] == schema]
+
+
+def _s2_responde_ok(bus):
+    bus.perder_proximas = 0
+    bus.responder("ods.s2.rules.command", "ods.s2.rules.reply",
+                  lambda env: {"status": "OK", "applied_rule_ids": [x["rule_id"] for x in env["payload"]["rules"]]})
+
+
+def test_rules_e_registrada_e_anunciada_na_hora_mesmo_com_o_s2_fora(monkeypatch):
+    """Pedido do I9 (02/12): o S2 carrega as regras do registro na partida, entao o artefato nao espera o OK."""
     bus = BarramentoMemoria()
     bus.perder_proximas = 99  # S2 mudo
-    servico = pub.PublicacaoService(s2=S2ClientKafka(bus))
-    monkeypatch.setattr(servico, "montar_regras", lambda: _regras().rules)
-    comandos = lambda: [m for m in bus.publicadas if m["schema"] == "ods.s2.rules.command"]  # noqa: E731
+    pub, servico = _servico_s2_kafka(monkeypatch, bus)
+    r = servico.sincronizar()  # como numa rota da API: nao espera o S2
+    assert "rules-a5-1" in r["enviados"] and r["pendentes"] == ["rules-a5"]
+    anuncio = next(m["payload"] for m in _do_s2(bus, "ods.artifact.published") if m["payload"]["kind"] == "RULES")
+    assert anuncio["artifact_id"] == "rules-a5" and anuncio["owner"] == "A5"
+    corpo = TestClient(app).get("/registro/rules-a5/1")
+    assert corpo.status_code == 200 and corpo.json()["artifact_version"] == "rules-a5-1"
+    import hashlib
+    assert hashlib.sha256(corpo.content).hexdigest() == anuncio["hash_sha256"]
+    assert _do_s2(bus, "ods.s2.rules.command") == []  # o comando e do laco de segundo plano
+
+
+def test_comando_ao_s2_tem_backoff_e_repete_o_mesmo_message_id_da_versao(monkeypatch):
+    bus = BarramentoMemoria()
+    bus.perder_proximas = 99  # S2 mudo
+    pub, servico = _servico_s2_kafka(monkeypatch, bus)
+    comandos = lambda: _do_s2(bus, "ods.s2.rules.command")  # noqa: E731
 
     pub.acordar_publicacao.clear()
-    r = servico.sincronizar()  # como numa rota da API
-    assert r["pendentes"] == ["rules-a5"] and "rules-a5" not in r["erros"] and comandos() == []
-    assert pub.acordar_publicacao.is_set()  # o laco de segundo plano foi acordado
+    r = servico.sincronizar()  # rota da API
+    assert r["pendentes"] == ["rules-a5"] and comandos() == [] and pub.acordar_publicacao.is_set()
 
     r = servico.sincronizar(incluir_regras=True)  # laco de segundo plano: tenta e falha
-    assert "rules-a5" in r["erros"] and len(comandos()) == 2  # pedido + 1 reenvio com o mesmo message_id
-    assert comandos()[0]["message_id"] == comandos()[1]["message_id"]
-
+    assert "rules-a5" in r["erros"] and len(comandos()) == 2  # pedido + 1 reenvio
     r = servico.sincronizar(incluir_regras=True)  # logo depois: espera o backoff, nada sai
     assert r["pendentes"] == ["rules-a5"] and len(comandos()) == 2
 
     monkeypatch.setattr(pub, "_rules_falhas", {**pub._rules_falhas, "proxima": 0.0})  # passou o tempo
-    bus.perder_proximas = 0
-    bus.responder("ods.s2.rules.command", "ods.s2.rules.reply",
-                  lambda env: {"status": "OK", "applied_rule_ids": [x["rule_id"] for x in env["payload"]["rules"]]})
+    _s2_responde_ok(bus)
     r = servico.sincronizar(incluir_regras=True)
-    assert "rules-a5-1" in r["enviados"] and pub._rules_falhas["n"] == 0
-    assert any(m["schema"] == "ods.artifact.published" and m["payload"]["kind"] == "RULES" for m in bus.publicadas)
+    assert "rules-a5" not in r["erros"] and servico.estado_rules_s2() == {
+        "vigente": "rules-a5-1", "confirmada_pelo_s2": "rules-a5-1"}
+    assert len({m["message_id"] for m in comandos()}) == 1  # todos os reenvios sao o mesmo comando
+    assert len([m for m in _do_s2(bus, "ods.artifact.published") if m["payload"]["kind"] == "RULES"]) == 1
 
+    n = len(comandos())
+    servico.sincronizar(incluir_regras=True)  # S2 ja confirmou e nada mudou: nao reenvia
+    assert len(comandos()) == n
+
+
+def test_regras_novas_ganham_versao_nova_e_message_id_novo(monkeypatch):
+    bus = BarramentoMemoria()
+    _s2_responde_ok(bus)
+    regras = list(_regras().rules)
+    pub, servico = _servico_s2_kafka(monkeypatch, bus, regras)
+    servico.sincronizar(incluir_regras=True)
+    regras[0] = regras[0].model_copy(update={"min_duration_ms": 10000})
+    servico.sincronizar(incluir_regras=True)
+    cmds = _do_s2(bus, "ods.s2.rules.command")
+    assert [c["payload"]["artifact_version"] for c in cmds] == ["rules-a5-1", "rules-a5-2"]
+    assert cmds[0]["message_id"] != cmds[1]["message_id"]
+    assert TestClient(app).get("/registro/rules-a5/1").status_code == 410  # versao substituida
+
+
+def test_versao_minima_das_rules_pula_versoes_ja_usadas_fora_do_banco(monkeypatch):
+    """rules-a5-1 (0,70/0,85) ja foi enviada ao S2 na nuvem: o conteudo novo precisa sair como rules-a5-2."""
+    monkeypatch.setattr(settings, "rules_versao_minima", 2)
+    bus = BarramentoMemoria()
+    _s2_responde_ok(bus)
+    pub, servico = _servico_s2_kafka(monkeypatch, bus)
+    r = servico.sincronizar(incluir_regras=True)
+    assert "rules-a5-2" in r["enviados"]
+    assert _do_s2(bus, "ods.s2.rules.command")[0]["payload"]["artifact_version"] == "rules-a5-2"
 
 
 # ---- P6 e I3 reais (formatos vistos no Kafka da nuvem em 27/11/2026) --------------------

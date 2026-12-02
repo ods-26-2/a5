@@ -67,7 +67,7 @@ def test_definir_politica_publica_zona_regras_e_catalogo_direto_aos_destinos():
     ]
 
 
-def test_regras_tem_a_tolerancia_da_politica_e_a_confianca_padrao_do_6c():
+def test_regras_tem_a_tolerancia_da_politica_e_a_confianca_calibrada_pelo_i9():
     service, _ = _service()
     service.definir_politica(_nova(equipamentos=[
         {"epi_id": "capacete", "tempo_tolerancia_segundos": 3},
@@ -80,8 +80,8 @@ def test_regras_tem_a_tolerancia_da_politica_e_a_confianca_padrao_do_6c():
     )
     assert regras["luvas"]["min_duration_ms"] == 20000
     for r in regras.values():
-        # min_confidence/uncertain_below sao obrigatorios no 6c: vao com o padrao do A5, nao da politica
-        assert (r["min_confidence"], r["uncertain_below"]) == (0.70, 0.85)
+        # obrigatorios no 6c: vao com o padrao do A5 (calibrado pelo I9 em 02/12), nao da politica
+        assert (r["min_confidence"], r["uncertain_below"]) == (0.30, 0.40)
         assert "class" not in r
 
 

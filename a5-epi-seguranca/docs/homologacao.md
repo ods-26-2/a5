@@ -13,6 +13,8 @@ de homologação, não só nos testes locais.
 | Zonas no S1 | `GET /integracoes/artefatos` | `zones-a5-cam0` publicado |
 | Regras no S2 | log do backend: `docker compose logs backend \| grep rules` | `rules-a5-<n>` enviado, sem "sem resposta" |
 | Vídeo do replay | perguntar ao SIS-2 | pessoas **com e sem** capacete/colete na `cam0` |
+| S2 no broker | `ods.s2.rules.reply` tem mensagens | `OK` com `correlation_id` = `message_id` do comando (em 02/12: **vazio**, o S2 nunca publicou) |
+| Câmera da cadeia I1 → I9 | `source_id` de `ods.i9.ppe_compliance` | o mesmo `source_id` da câmera da zona. Em 02/12 o P3 dispara o I1 com `inf-VER3-<hora>` (novo a cada vez, 1920 px): a zona precisa estar nessa câmera, ou o P3 fixa o `source_id` |
 
 Se o S2 ainda não responde, o roteiro para no passo 3. O A5 tenta mandar as regras sozinho; não é preciso fazer nada.
 
@@ -21,7 +23,7 @@ Se o S2 ainda não responde, o roteiro para no passo 3. O A5 tenta mandar as reg
 1. **Configuração (supervisor).**
    - Em Zonas, a zona `zona-cam0` cobre a imagem inteira da `cam0`.
    - Em Políticas, a política exige Capacete e Colete refletivo.
-   - Esperado: o anúncio sai em `ods.artifact.published` em segundos (ZONES, PPE_CATALOG; RULES depois do OK do S2).
+   - Esperado: o anúncio sai em `ods.artifact.published` em segundos (ZONES, PPE_CATALOG, ROUTING e RULES `rules-a5-2`). O comando ao S2 vai em seguida e o log mostra `rules-a5-2 aplicada pelo S2`.
 2. **Detecção (I9).** Com o replay rodando, o I9 publica `ods.i9.ppe_compliance` com o `catalog_version` do A5.
 3. **Regra (S2).** Uma pessoa sem EPI por mais tempo que a tolerância (10 s) gera `ods.s2.event` com
    `PPE_NON_COMPLIANT`.

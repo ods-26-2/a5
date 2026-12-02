@@ -88,12 +88,13 @@ vao sempre as regras de todas as zonas ativas. Uma regra por EPI exigido:
 
 | Campo | 6c | O que o A5 faz |
 |---|---|---|
-| `rules[].min_confidence`, `uncertain_below` | obrigatorios | **envia o padrao do A5** (0,70 e 0,85, do exemplo do 6c; `A5_REGRA_MIN_CONFIDENCE`/`A5_REGRA_UNCERTAIN_BELOW`); a politica continua definindo so a tolerancia. Valores a calibrar com dados reais |
+| `rules[].min_confidence`, `uncertain_below` | obrigatorios | **envia o padrao do A5**: 0,30 e 0,40, calibrados pelo I9 em 02/12 (a confianca do ABSENT nunca passa de 0,62; os 0,70/0,85 do exemplo do 6c nunca disparariam). `A5_REGRA_MIN_CONFIDENCE`/`A5_REGRA_UNCERTAIN_BELOW`; a politica continua definindo so a tolerancia |
 | `rules[].class` | opcional | nao envia (saiu a classe de pessoa) |
 | `PPE_CATALOG.items[].body_part` | aparece no exemplo (orienta a regra relacional do I9) | **nao envia**, por decisao do VER-3 (saiu a parte do corpo); confirmar com o I9 que dispensa |
 | `PPE_CATALOG.items[].class_aliases` | nao existe | **extra**: nomes de classe que o detector pode emitir; pedir ao I9 se quer |
 | ZONES `enter/exit_hysteresis_ms` | obrigatorios | valores padrao do A5 (500/1500), a confirmar |
-| `uri` do registro | registro de artefatos | nao existe; fabricada |
+| `uri` do registro | registro de artefatos | o A5 serve em `/registro/<id>/<n>` (`A5_REGISTRY_BASE_URL`) |
+| RULES | artefato + comando | o artefato e anunciado ao nascer (o S2 carrega na partida); o comando vai na partida do A5 e a cada versao, repetido so sem reply e com o mesmo `message_id` |
 
 ## S3 -> A5 (`ods.s3.alert`)
 

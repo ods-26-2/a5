@@ -2,7 +2,7 @@
 Publicacao dos artefatos do A5 (arquitetura 6c): o que o A5 ENVIA aos outros componentes.
 
   ZONES        -> S1   um artefato por camera: em METROS (homografia do I3) ou, sem calibracao, em PIXELS
-  RULES        -> S2   o conjunto inteiro de regras (o comando substitui o que o S2 tinha)
+  RULES        -> S2   o conjunto inteiro de regras: artefato (registro + anuncio) e `ods.s2.rules.command`
   PPE_CATALOG  -> I9   itens de EPI e exigencia por zona
   ROUTING      -> S3   severidade (definida pelo A5, calculada pelo S3), destinatarios e canais
 
@@ -25,10 +25,11 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
+from uuid import uuid4
 
 from src.a5.config import settings
 from src.a5.db.session import sessao
-from src.a5.db.tables import ArtefatoPublicadoRow
+from src.a5.db.tables import AjusteRow, ArtefatoPublicadoRow
 from src.a5.integrations.contracts.artefatos import (
     ConteudoPpeCatalog,
     ConteudoRegras,
@@ -71,12 +72,18 @@ def hash_conteudo(conteudo) -> str:
 
 _trava_sincronizacao = threading.RLock()  # partida, laco de reenvio e rotas da API nao publicam ao mesmo tempo
 
-# RULES pelo Kafka espera a reply do S2 (ate ~20 s). Para a API nao travar, quem chama pela API so marca a RULES
-# como pendente e acorda o laco de segundo plano (main.py), que envia. Se o S2 nao responde, as tentativas seguintes
-# esperam cada vez mais (60 s, 120 s ... ate RULES_ESPERA_MAX_S) para nao encher o topico ods.s2.rules.command.
+# RULES tem dois passos. (1) Conteudo novo = versao nova, registrada e anunciada na hora, como os outros artefatos:
+# uma versao publicada nunca muda, e o S2 carrega as regras do registro na partida. (2) O comando
+# ods.s2.rules.command troca as regras em funcionamento e espera a reply do S2 (ate ~20 s). Para a API nao travar,
+# quem chama pela API so marca o comando como pendente e acorda o laco de segundo plano (main.py), que envia.
+# O comando sai na partida do A5 e a cada versao nova; so e repetido sem reply, com espera crescente
+# (60 s, 120 s ... ate RULES_ESPERA_MAX_S) e com o MESMO message_id para a mesma versao.
 acordar_publicacao = threading.Event()
 RULES_ESPERA_MAX_S = 900
-_rules_falhas = {"n": 0, "proxima": 0.0, "hash": None}
+_rules_falhas = {"n": 0, "proxima": 0.0, "versao": None}
+# Versao que o S2 confirmou (OK) desde a partida do A5. Fica so em memoria: na partida o comando vai uma vez.
+_rules_confirmada: dict = {"versao": None}
+_CHAVE_COMANDO_S2 = "rules_s2_comando"  # {"versao", "message_id"} do ultimo comando, guardado no banco
 
 
 class PublicacaoService:
@@ -195,6 +202,8 @@ class PublicacaoService:
     def _descritor(self, artifact_id: str, kind: str, hash_: str, conteudo: dict) -> DescritorArtefato:
         ultimo = self._ultimo(artifact_id)
         n = 1 + (int(ultimo.artifact_version.rsplit("-", 1)[1]) if ultimo else 0)
+        if artifact_id == "rules-a5":
+            n = max(n, settings.rules_versao_minima)  # versoes ja usadas fora do banco (ver config)
         return DescritorArtefato(
             artifact_id=artifact_id,
             artifact_version=f"{artifact_id}-{n}",
@@ -280,42 +289,60 @@ class PublicacaoService:
         tentar("routing-a5", "ROUTING", "S3", rotas, lambda d: rotas,
                lambda d, c: self._s3.publicar_routing(d.model_dump(mode="json"), c))
 
-        # RULES por ultimo: espera a reply do S2 (ate ~20 s se ele estiver fora) sem atrasar os outros.
-        # O comando substitui tudo, entao vai sempre o conjunto completo. Conjunto vazio so e
-        # enviado se o S2 ja tinha regras (para apagar), nunca como primeiro envio.
+        # RULES: (1) versao nova so quando o conteudo muda, registrada e anunciada na hora. O comando substitui
+        # tudo, entao vai sempre o conjunto completo. Conjunto vazio so vira versao se ja havia regras (para apagar).
         regras = self.montar_regras()
+        base = {"rules": [r.model_dump(mode="json") for r in regras]}
         ultimo = self._ultimo("rules-a5")
-        base = [r.model_dump(mode="json") for r in regras]
-        mudou = ultimo is None or ultimo.hash_sha256 != _hash({"rules": base})
-        if mudou and (regras or (ultimo is not None and ultimo.conteudo.get("rules"))):
-            h_rules = _hash({"rules": base})
-            if not incluir_regras:
-                pendentes.append("rules-a5")
-                acordar_publicacao.set()  # o laco de segundo plano envia ja
-            elif (self._rules_pelo_kafka() and _rules_falhas["hash"] == h_rules
-                  and time.monotonic() < _rules_falhas["proxima"]):
-                pendentes.append("rules-a5")  # S2 nao respondeu este mesmo conteudo ha pouco: espera o backoff
-                incluir_regras = False
-
-            def _montar(d: DescritorArtefato):
-                return ConteudoRegras(artifact_version=d.artifact_version, rules=regras)
-
-            def _enviar(d, c):
-                reply = self._s2.enviar_regras(d, c)
-                if reply.status != "OK":
-                    raise RuntimeError(f"S2 recusou as regras: {reply.error_code}")
-
-            if incluir_regras:
-                tentar("rules-a5", "RULES", "S2", {"rules": base}, _montar, _enviar)
-                if "rules-a5" in erros:
-                    n = _rules_falhas["n"] + 1 if _rules_falhas["hash"] == h_rules else 1
-                    espera = min(60 * 2 ** (n - 1), RULES_ESPERA_MAX_S)
-                    _rules_falhas.update(n=n, proxima=time.monotonic() + espera, hash=h_rules)
-                    log.warning("RULES sem resposta do S2 (%d tentativa(s)); proxima em %d s", n, espera)
-                else:
-                    _rules_falhas.update(n=0, proxima=0.0, hash=None)
+        if (ultimo is None or ultimo.hash_sha256 != _hash(base)) and (
+            regras or (ultimo is not None and ultimo.conteudo.get("rules"))
+        ):
+            tentar("rules-a5", "RULES", "S2", base,
+                   lambda d: ConteudoRegras(artifact_version=d.artifact_version, rules=regras),
+                   lambda d, c: self._s2.anunciar_regras(d))
+        # (2) comando ao S2 enquanto a versao vigente nao tiver o OK dele (por ultimo: pode esperar a reply).
+        self._comandar_s2(incluir_regras, erros, pendentes)
 
         return {"enviados": enviados, "erros": erros, "pendentes": pendentes}
+
+    def _comandar_s2(self, incluir_regras: bool, erros: dict, pendentes: list) -> None:
+        vigente = self._ultimo("rules-a5")
+        if vigente is None or _rules_confirmada["versao"] == vigente.artifact_version:
+            return
+        versao = vigente.artifact_version
+        if not incluir_regras:
+            pendentes.append("rules-a5")
+            acordar_publicacao.set()  # o laco de segundo plano envia ja
+            return
+        if (self._rules_pelo_kafka() and _rules_falhas["versao"] == versao
+                and time.monotonic() < _rules_falhas["proxima"]):
+            pendentes.append("rules-a5")  # o S2 nao respondeu esta versao ha pouco: espera o backoff
+            return
+        with sessao() as s:
+            aj = s.get(AjusteRow, _CHAVE_COMANDO_S2)
+            anterior = dict(aj.valor) if aj is not None else {}
+            message_id = anterior.get("message_id") if anterior.get("versao") == versao else str(uuid4())
+            s.merge(AjusteRow(chave=_CHAVE_COMANDO_S2, valor={"versao": versao, "message_id": message_id}))
+        try:
+            reply = self._s2.enviar_regras(ConteudoRegras(**vigente.conteudo), message_id=message_id)
+            if reply.status != "OK":
+                raise RuntimeError(f"S2 recusou as regras: {reply.error_code}")
+        except Exception as exc:  # sem reply ou recusa: tenta de novo depois do backoff
+            erros["rules-a5"] = str(exc)
+            n = _rules_falhas["n"] + 1 if _rules_falhas["versao"] == versao else 1
+            espera = min(60 * 2 ** (n - 1), RULES_ESPERA_MAX_S)
+            _rules_falhas.update(n=n, proxima=time.monotonic() + espera, versao=versao)
+            log.warning("%s: S2 sem OK (%s; %d tentativa(s)); proxima em %d s", versao, exc, n, espera)
+            return
+        _rules_confirmada["versao"] = versao
+        _rules_falhas.update(n=0, proxima=0.0, versao=None)
+        log.info("%s aplicada pelo S2: %s", versao, reply.applied_rule_ids)
+
+    def estado_rules_s2(self) -> dict:
+        """Para a tela e o diagnostico: versao vigente e se o S2 ja confirmou."""
+        vigente = self._ultimo("rules-a5")
+        return {"vigente": vigente.artifact_version if vigente else None,
+                "confirmada_pelo_s2": _rules_confirmada["versao"]}
 
     def reanunciar(self) -> dict:
         """Repete no barramento o anuncio da versao vigente de cada artefato ja entregue (sem nova versao).

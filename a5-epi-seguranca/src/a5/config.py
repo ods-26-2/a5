@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # recebe de novo) e, a cada `resincronizar_s` segundos, tenta de novo o que falhou (ex.: S2 fora). 0 desliga.
     reanunciar_na_partida: bool = True
     resincronizar_s: int = 60
+    # Com Kafka: repete o anuncio das versoes vigentes a cada N segundos (0 desliga). O broker da nuvem apaga
+    # ods.artifact.published em ~1 dia; sem repetir, um I9/S1/S2 que suba depois fica sem o artefato do A5.
+    reanunciar_a_cada_s: int = 600
     # Base das URIs dos artefatos publicados (descritor `uri`). Padrao registry://a5 (nao existe registro de B5),
     # que os consumidores NAO conseguem ler. Defina o endereco publico do /registro do A5, ex.:
     # http://136.111.254.249:8095/registro (nginx do front) ou http://<host>:8000/registro (backend direto)
@@ -58,10 +61,15 @@ class Settings(BaseSettings):
     # a decisao e da aplicacao e deve ser calibrada com dados reais.
     debounce_ms: int = 2000
 
-    # Confianca das regras enviadas ao S2 (obrigatorias no 6c; valores do exemplo do 6c, a calibrar com dados
-    # reais). A politica do A5 nao as edita: so a tolerancia.
-    regra_min_confidence: float = 0.70
-    regra_uncertain_below: float = 0.85
+    # Confianca das regras enviadas ao S2 (obrigatorias no 6c). A politica do A5 nao as edita: so a tolerancia.
+    # Valores calibrados pelo I9 (02/12/2026): o ABSENT do I9 acerta ~98%, mas a confianca dele nunca passa de 0,62
+    # (fica em ~0,43 com o I1 real). 0,30 mantem 99% das violacoes reais; entre 0,30 e 0,40 o evento sai UNCERTAIN
+    # (revisao humana), acima de 0,40 sai CONFIRMED. Os 0,70/0,85 do exemplo do 6c nunca disparariam.
+    regra_min_confidence: float = 0.30
+    regra_uncertain_below: float = 0.40
+    # Menor numero de versao da RULES. Uma versao publicada nunca muda: rules-a5-1 (0,70/0,85) ja foi enviada ao
+    # S2 no Kafka da nuvem sem resposta, entao o conteudo novo precisa sair como rules-a5-2 (o compose usa 2).
+    rules_versao_minima: int = 1
 
     # Sistema de coordenadas das zonas enviadas ao S1 (ZONES): METERS converte o poligono desenhado
     # pela homografia do I3 (cameras sem calibracao saem em PIXELS); PIXELS nao converte e deixa a

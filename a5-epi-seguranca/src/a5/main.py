@@ -1,6 +1,8 @@
 """Ponto de entrada do backend do A5 (FastAPI)."""
 import logging
+import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -24,13 +26,16 @@ from src.a5.api import (
 )
 
 def _configurar_log() -> None:
-    """Logs do A5 (a5.*) no nivel de A5_LOG_LEVEL, visiveis em `docker compose logs backend`."""
+    """Logs do A5 (a5.*) no nivel de A5_LOG_LEVEL, na saida padrao (`docker compose logs backend`). Horario em UTC
+    (ISO 8601 com Z), como pede o roteiro de teste das aplicacoes; o barramento poe message_id e correlation_id."""
     from src.a5.config import settings
 
     log = logging.getLogger("a5")
     if not log.handlers:
-        h = logging.StreamHandler()
-        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        h = logging.StreamHandler(sys.stdout)
+        fmt = logging.Formatter("%(asctime)s.%(msecs)03dZ %(levelname)s %(name)s: %(message)s", "%Y-%m-%dT%H:%M:%S")
+        fmt.converter = time.gmtime
+        h.setFormatter(fmt)
         log.addHandler(h)
         log.propagate = False
     log.setLevel(settings.log_level.upper())
@@ -69,7 +74,8 @@ async def lifespan(_: FastAPI):
 
 def _publicacao_em_segundo_plano(parar: threading.Event) -> None:
     """Partida com Kafka: publica o que mudou, reanuncia as versoes vigentes e, a cada A5_RESINCRONIZAR_S,
-    tenta de novo o que falhou (o que ja foi entregue nao e reenviado)."""
+    tenta de novo o que falhou (o que ja foi entregue nao e reenviado). A cada A5_REANUNCIAR_A_CADA_S repete os
+    anuncios: o broker da nuvem apaga ods.artifact.published em ~1 dia e quem sobe depois ficaria sem eles."""
     from src.a5.config import settings
     from src.a5.modules.publicacao.service import PublicacaoService
 
@@ -78,14 +84,18 @@ def _publicacao_em_segundo_plano(parar: threading.Event) -> None:
     log = logging.getLogger("a5.publicacao")
     servico = PublicacaoService()
     primeira = True
+    ultimo_anuncio = time.monotonic()
     while not parar.is_set():
         acordar_publicacao.clear()
         try:
             r = servico.sincronizar(incluir_regras=True)
             if r["enviados"] or r["erros"]:
                 log.info("publicacao: enviados=%s erros=%s pendentes=%s", r["enviados"], r["erros"], r["pendentes"])
-            if primeira and settings.reanunciar_na_partida:
-                log.info("reanuncio na partida: %s", servico.reanunciar())
+            periodico = (settings.reanunciar_a_cada_s > 0
+                         and time.monotonic() - ultimo_anuncio >= settings.reanunciar_a_cada_s)
+            if (primeira and settings.reanunciar_na_partida) or periodico:
+                log.info("reanuncio%s: %s", " na partida" if primeira else "", servico.reanunciar())
+                ultimo_anuncio = time.monotonic()
             primeira = False
         except Exception:  # broker fora: tenta de novo no proximo ciclo
             log.exception("falha ao publicar artefatos")

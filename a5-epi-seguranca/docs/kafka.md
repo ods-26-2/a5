@@ -45,7 +45,17 @@ existem para desenvolvimento local e testes (`A5_BUS=mock`). Para forçar um com
   então a tela mostra que o clipe existe, sem vídeo de demonstração. Quando o S4 divulgar,
   `A5_S4_PLAYBACK_BASE=http://<host-do-s4>/...` transforma `s4://` em URL tocável.
 
-## O que existe no broker (conferido em 27/11/2026)
+## O que existe no broker (conferido em 02/12/2026, 10h)
+
+| Tópico | Situação |
+|---|---|
+| `ods.s2.rules.command` | 963 comandos do A5 (todos `rules-a5-1`, confiança 0,70/0,85), a cada ~15 min |
+| `ods.s2.rules.reply`, `ods.s2.event`, `ods.s2.entity` | **offsets 0..0: o S2 nunca publicou neste broker.** Nenhum grupo de consumo do S2 |
+| `ods.i9.ppe_compliance` | I9 publica quando o P3 dispara o I1 VER3/VER6. **Dois I9 publicam cada quadro**: o da nuvem (grupo `ods-i9`, `ppe-a5-9`, o oficial segundo o I9) e o da Jetson (`I9-inf`, `local-default-1.0`, a ser desligado pelo P3). O I9 não aplica o `required` por zona: publica todos os EPIs exigidos, e o S2 filtra pela zona da pessoa, que vem do S1. `source_id` = `inf-VER6-<hora>`, novo a cada disparo, vídeo de 1920 px (não `cam0`). Confiança do `ABSENT`: 0,33 a 0,61 (média 0,42) |
+| `ods.artifact.published` | só anúncios do I3: os do A5 foram apagados pela retenção (~1 dia) |
+| `ods.s1.*`, `ods.s3.alert`, `ods.s4.*`, `ods.session.started` | já tiveram mensagens; nada retido hoje. O S1 tem o grupo `S1-zonas-a5` (lê as zonas do A5) |
+
+### Situação em 27/11/2026
 
 | Tópico | Situação |
 |---|---|
@@ -63,7 +73,7 @@ existem para desenvolvimento local e testes (`A5_BUS=mock`). Para forçar um com
 | Mensagem | Sentido | Observação |
 |---|---|---|
 | `ods.artifact.published` | A5 → todos | anuncia ZONES (por câmera), PPE_CATALOG, ROUTING e RULES; o payload é o descritor |
-| `ods.s2.rules.command` | A5 → S2 | reply `ods.s2.rules.reply`; a RULES só é anunciada depois do `OK` |
+| `ods.s2.rules.command` | A5 → S2 | reply `ods.s2.rules.reply`; o artefato RULES é anunciado antes, sem esperar o `OK` |
 | `ods.s3.alert_action.command` | A5 → S3 | reply `ods.s3.alert_action.reply`; chave de partição = `alert_id` |
 | `ods.s3.alerts.query` | A5 → S3 | reply `ods.s3.alerts.reply`, paginada por `next_from_at` |
 | `ods.s3.alert` | S3 → A5 | atualiza o alerta pelo `alert_id`; ignora `sequence` menor |
@@ -110,11 +120,28 @@ curl http://136.111.254.249:8095/registro/ppe-a5/1
 - **Na hora (manual):** `POST /integracoes/reanunciar` (supervisor ou administrador) repete os anúncios.
   `POST /integracoes/sincronizar` reenvia o que mudou.
 
-**RULES e o S2.** A API não espera o S2: ao salvar uma política, ZONES, PPE_CATALOG e ROUTING saem na hora e a RULES
-fica **pendente** (`"pendentes": ["rules-a5"]` na resposta). O laço de segundo plano a envia em seguida e espera a
-reply, até cerca de 20 s (10 s mais um reenvio com o mesmo `message_id`). Se o S2 não responde, as tentativas seguintes
-do **mesmo conteúdo** esperam cada vez mais: 60 s, 120 s, 240 s… até 15 min. Assim o tópico `ods.s2.rules.command` não
-enche de comandos repetidos. Se o conteúdo mudar, a nova versão sai na hora.
+- **A cada `A5_REANUNCIAR_A_CADA_S` (padrão 600 s):** repete os anúncios das versões vigentes. O broker apaga
+  `ods.artifact.published` em cerca de um dia; sem isso, um I9, S1 ou S2 que suba depois fica sem o artefato
+  (aconteceu com um dos I9 em 02/12, que publicava com `local-default-1.0`).
+
+**RULES e o S2** (pedido do I9, 02/12). São dois passos:
+
+1. **Artefato.** Conteúdo novo gera versão nova, registrada em `/registro/rules-a5/<n>` e anunciada em
+   `ods.artifact.published` na hora, como os outros artefatos, sem esperar o S2. Uma versão publicada nunca muda.
+   O S2 carrega as regras do registro na partida.
+2. **Comando.** `ods.s2.rules.command` troca as regras em funcionamento. A API não espera o S2: a resposta traz
+   `"pendentes": ["rules-a5"]` e o laço de segundo plano envia em seguida, esperando a reply até cerca de 20 s (10 s
+   mais um reenvio). O comando sai **na partida do A5 e a cada versão nova**. Só é repetido sem reply, com espera
+   crescente (60 s, 120 s, 240 s… até 15 min) e **sempre com o mesmo `message_id` para a mesma versão**: para o S2 é o
+   mesmo comando. Depois do `OK`, nada é reenviado.
+
+`A5_RULES_VERSAO_MINIMA` (2 no compose) pula versões já usadas fora do banco: a `rules-a5-1` (0,70/0,85) foi enviada
+ao S2 na nuvem sem resposta, então o conteúdo atual sai como `rules-a5-2`.
+
+**Confiança das regras** (`A5_REGRA_MIN_CONFIDENCE`/`A5_REGRA_UNCERTAIN_BELOW`, **0,30 e 0,40**, calibrados pelo I9
+em 02/12). O `ABSENT` do I9 acerta 98% das vezes, mas a confiança nunca passa de 0,62 e fica em ~0,43 com o I1 real.
+Com 0,70, nenhuma violação passaria. Entre 0,30 e 0,40 o evento sai para revisão (UNCERTAIN); acima de 0,40 sai
+confirmado. `min_duration_ms` 10 000 filtra os INCORRECT falsos de quadros soltos.
 
 ## Validação de contrato (ods-validator, TRA-2)
 
@@ -155,12 +182,4 @@ Observações do contrato que afetam o A5:
 
 ## Pendências com outros squads
 
-1. **S2:** nenhuma mensagem do S2 no broker (rules, event, entity). Sem o `OK`, a RULES não é anunciada; o A5 tenta
-   com intervalos crescentes até 15 min.
-2. **S4:** a reply da consulta sai em `ods.s4.clip.query.reply`, mas o contrato (b1/ods-validator) diz `ods.s4.clip.reply`.
-   O A5 aceita o nome que o S4 usa hoje. Se o S4 alinhar ao contrato, configure `A5_S4_CLIP_REPLY_SCHEMA=ods.s4.clip.reply`.
-3. **I9:** confirmar que lê a `uri` HTTP e o formato do PPE_CATALOG (`items[].equipment_item`, `name`, `class_aliases`;
-   `required[].zone_id`, `items`).
-4. **S3:** o campo `context` (zona, EPI, caixas) do alerta ainda não está no contrato.
-5. **S4:** divulgar um endereço HTTP para reproduzir `s4://clips/...` (vai em `A5_S4_PLAYBACK_BASE`).
-6. **I3:** calibrar a `cam0`, para a ZONES dela ir em METERS em vez de PIXELS.
+Lista completa e mensagens prontas: [`pendencias_squads.md`](pendencias_squads.md) (02/12/2026).

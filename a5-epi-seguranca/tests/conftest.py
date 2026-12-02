@@ -22,4 +22,8 @@ def _dados_limpos():
     get_s2_client().comandos.clear()
     get_s2_client().descritores.clear()
     get_i9_client().publicados.clear()
+    from src.a5.modules.publicacao import service as publicacao
+
+    publicacao._rules_confirmada["versao"] = None
+    publicacao._rules_falhas.update(n=0, proxima=0.0, versao=None)
     yield

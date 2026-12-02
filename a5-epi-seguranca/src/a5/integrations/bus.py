@@ -110,7 +110,8 @@ def conferir_contrato(bruto: bytes) -> None:
     corpo = json.loads(bruto)
     erros = validador_contrato.erros(corpo)
     if erros:
-        log.error("mensagem %s fora do contrato, nao enviada: %s", corpo.get("schema"), "; ".join(erros))
+        log.error("mensagem fora do contrato, nao enviada: schema=%s message_id=%s erro=%s", corpo.get("schema"),
+                  corpo.get("message_id"), "; ".join(erros))
         raise ErroDoBarramento(f"{corpo.get('schema')} fora do contrato: {'; '.join(erros)}")
 
 
@@ -206,6 +207,9 @@ class _BarramentoBase(Barramento):
             with self._trava:
                 espera = self._pendentes.get(env["correlation_id"])
             if espera is not None and espera["schema"] == env["schema"]:
+                log.info("reply recebida schema=%s message_id=%s correlation_id=%s producer=%s status=%s",
+                         env["schema"], env["message_id"], env["correlation_id"], env.get("producer"),
+                         (env.get("payload") or {}).get("status"))
                 espera["reply"] = env
                 espera["evento"].set()
             return  # reply de outro pedido (topico compartilhado): nao e nossa
@@ -217,11 +221,13 @@ class _BarramentoBase(Barramento):
             while len(self._vistos) > self.VISTOS_MAX:
                 self._vistos.popitem(last=False)
             tratadores = list(self._tratadores.get(env["schema"], []))
+        log.info("recebida schema=%s message_id=%s producer=%s source_id=%s captured_at=%s", env["schema"],
+                 env["message_id"], env.get("producer"), env.get("source_id"), env.get("captured_at"))
         for t in tratadores:
             try:
                 t(env)
             except Exception:  # um tratador com defeito nao derruba o consumidor
-                log.exception("erro ao tratar %s", env["schema"])
+                log.exception("erro ao tratar schema=%s message_id=%s", env["schema"], env["message_id"])
 
     def requisitar(self, env: EnvelopeODS, schema_reply: str, chave: str | None = None) -> dict:
         espera = {"schema": schema_reply, "evento": threading.Event(), "reply": None}
@@ -233,7 +239,7 @@ class _BarramentoBase(Barramento):
                 self.publicar(env, chave)  # reenvio: mesmo message_id (idempotente no servidor)
                 if espera["evento"].wait(settings.kafka_reply_timeout_s):
                     return espera["reply"]
-                log.warning("sem reply de %s (tentativa %d)", env.schema_name, tentativa)
+                log.warning("sem reply schema=%s message_id=%s tentativa=%d", env.schema_name, env.message_id, tentativa)
             raise TempoEsgotado(f"sem resposta de {schema_reply} em {settings.kafka_reply_timeout_s:g} s")
         finally:
             with self._trava:
@@ -347,7 +353,11 @@ class BarramentoKafka(_BarramentoBase):
         except Exception as exc:  # BufferError, KafkaException, falta da biblioteca...
             raise ErroDoBarramento(f"falha ao publicar {env.schema_name}: {exc}") from exc
         if erros or faltando:
+            log.error("falha ao publicar schema=%s message_id=%s correlation_id=%s erro=%s", env.schema_name,
+                      env.message_id, env.correlation_id, erros[0] if erros else "tempo esgotado")
             raise ErroDoBarramento(f"entrega recusada para {env.schema_name}: {erros[0] if erros else 'tempo esgotado'}")
+        log.info("publicada schema=%s message_id=%s correlation_id=%s target=%s artifact_version=%s",
+                 env.schema_name, env.message_id, env.correlation_id, env.target, env.artifact_version)
 
     # ---- consumo ----
     def _ao_assinar(self, schema: str) -> None:

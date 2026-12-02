@@ -43,7 +43,9 @@ log = logging.getLogger("a5.kafka")
 
 def anunciar(bus: Barramento, descritor: DescritorArtefato) -> None:
     """ods.artifact.published: o dono anuncia a versao; quem usa recarrega pela uri."""
-    bus.publicar(evento_servico("ods.artifact.published", descritor.model_dump(mode="json")))
+    env = evento_servico("ods.artifact.published", descritor.model_dump(mode="json"))
+    env.artifact_version = descritor.artifact_version  # envelope tambem leva a versao (perfil de evento)
+    bus.publicar(env)
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -72,18 +74,19 @@ class S2ClientKafka(S2Client):
     def __init__(self, bus: Barramento):
         self._bus = bus
 
-    def enviar_regras(self, descritor: DescritorArtefato, conteudo: ConteudoRegras) -> ReplyRegras:
-        reply = self._bus.requisitar(
-            comando("ods.s2.rules.command", "S2", conteudo.model_dump(mode="json")), "ods.s2.rules.reply",
-        )["payload"]
+    def anunciar_regras(self, descritor: DescritorArtefato) -> None:
+        anunciar(self._bus, descritor)  # o S2 carrega pela uri na partida; o comando troca em funcionamento
+
+    def enviar_regras(self, conteudo: ConteudoRegras, message_id: str | None = None) -> ReplyRegras:
+        env = comando("ods.s2.rules.command", "S2", conteudo.model_dump(mode="json"))
+        if message_id:
+            env.message_id = message_id  # reenvio da mesma versao: mesmo comando para o S2
+        reply = self._bus.requisitar(env, "ods.s2.rules.reply")["payload"]
         erro = reply.get("error") or {}
-        resposta = ReplyRegras(
+        return ReplyRegras(
             status=reply.get("status", "ERROR"), applied_rule_ids=list(reply.get("applied_rule_ids", [])),
             error_code=erro.get("code") if isinstance(erro, dict) else None,
         )
-        if resposta.status == "OK":
-            anunciar(self._bus, descritor)  # o S2 ja aplicou: agora a versao e anunciada
-        return resposta
 
 
 class S3ClientKafka(S3Client):
