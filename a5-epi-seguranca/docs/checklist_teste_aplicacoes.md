@@ -7,7 +7,7 @@ Legenda: **ok** = atendido e com prova; **parcial** = existe, falta prova ou um 
 
 | Requisito | Situação | Prova / o que falta |
 |---|---|---|
-| Publica o catálogo de EPI (PPE_CATALOG) | **ok** | `ppe-a5-9` no registro; o I9 publica com `catalog_version: ppe-a5-9` |
+| Publica o catálogo de EPI (PPE_CATALOG) | **ok** | `ppe-a5-9` no registro; o I9 da nuvem publica com `catalog_version: ppe-a5-9` em todas as saídas desde 02/12 10:28 UTC (confirmado pelo I9) |
 | Publica as zonas (ZONES) | **ok** | `zones-a5-cam0-3`; grupo `S1-zonas-a5` lê. A zona está na `cam0`, e a cadeia I1 → I9 roda em `inf-VER3-<hora>` (ver pendências do P3) |
 | Publica as regras de violação (RULES) | **ok** | `rules-a5-2` anunciada; o S2 respondeu **OK** ao comando `7c899ed7-b991-4291-b58d-5bd95198dfa1` em 02/12 14:55:27 UTC, com `applied_rule_ids` `a5-zona-cam0-capacete` e `a5-zona-cam0-colete` |
 | Avisa pela S3, com som e tela | **parcial** | ROUTING `routing-a5-1` publicado; som e notificação na Supervisão (HTTPS). Nenhum alerta real ainda: o S2 está no broker desde 02/12 ~14:46 UTC, mas `ods.s2.event` está vazio (`ods.s2.entity` só com `entities: []`) |
@@ -40,7 +40,7 @@ Legenda: **ok** = atendido e com prova; **parcial** = existe, falta prova ou um 
 | Sobe do zero com um comando | **ok** | `docker compose up -d --build` no README; repo `ods-26-2/a5` |
 | Usa o barramento oficial | **ok** | Kafka da nuvem, tópico = schema |
 | Mensagem válida (exemplo real passa no validador) | **ok** | `ods.s2.rules.command` `68039643-6c9b-4b7a-a17b-81183e5f646b` (02/12 13:26Z) copiado do broker: 0 erros no `ods-validator` |
-| Um vizinho usou | **ok** | I9 (VER-3) publica com `ppe-a5-9` e confirmou por mensagem em 02/12; S1 tem o grupo `S1-zonas-a5`; S3 respondeu ações e consultas. Pedir confirmação por escrito, com data |
+| Um vizinho usou | **ok** | **I9 (VER-3), por escrito em 02/12/2026, 16:56 UTC:** "o I9 oficial roda na nuvem (VM ods-i9-b3, grupo ods-i9) e publica ods.i9.ppe_compliance com o catálogo ppe-a5-9 do A5 em todas as saídas desde 10:28 UTC. O grupo I9-inf está vazio: é registro antigo do I9 da placa, que está desligado." S2 respondeu OK à `rules-a5-2` (14:46 UTC na primeira resposta; recebida pelo A5 às 14:55:27). S1 lê com o grupo `S1-zonas-a5`; S3 respondeu ações e consultas |
 | A TRA-2 aprovou | **?** | Conferir a linha do A5 na matriz de aprovação |
 | Rodou dentro de uma aplicação (linha do registro preenchida) | **falta** | Teste ponta a ponta: S2 já aceita as regras; falta `source_id` fixo do P3 e o S2 gerar evento |
 | Prova com link e número medido | **parcial** | Logs e este checklist; faltam latência ponta a ponta e acertos contra o gabarito |

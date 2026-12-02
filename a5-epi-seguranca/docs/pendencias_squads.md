@@ -14,7 +14,8 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 - **S4:** o vídeo do clipe abre na tela do A5 pelo `clip_id` (rota `/api/v1/clips/{id}/media`), testado com um clipe
   real.
 - **S1:** o ZONES do A5 agora leva `classes: ["pessoa"]` (`zones-a5-cam0-4`), como o S1 pediu.
-- **I9:** resolvido. O oficial é o da nuvem, com `ppe-a5-9`; o da Jetson foi desligado.
+- **I9:** resolvido e confirmado por escrito (16:56 UTC): o oficial é o da nuvem (`ods-i9`), com `ppe-a5-9` em todas as
+  saídas desde 10:28 UTC; o grupo `I9-inf` está vazio (registro antigo da placa).
 - **SIS-1 (P3) e P6:** mensagens enviadas em 02/12; falta a resposta.
 - **Continua bloqueando o alerta real:** o `source_id` fixo do P3. Sem ele, nenhuma pessoa cai na zona do A5 e o S2 não
   tem o que avisar.
@@ -27,7 +28,7 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 | S3 | `clip_id` e `context` nos alertas reais; ROUTING | Alta |
 | S4 | Gravação automática no evento do A5; nome da resposta; endereço fixo | Média |
 | P6 / TRA-2 | `ods.session.started`, `epi.mp4` no banco de cenários, matriz de aprovação | Média |
-| I9 (VER-3) | Confirmação por escrito do uso dos artefatos do A5 | Baixa |
+| I9 (VER-3) | Resolvido: confirmação por escrito recebida em 02/12, 16:56 UTC | — |
 | I3 | Calibração da câmera nova | Baixa |
 | TRA-1 / B2 | Retenção do broker | Baixa |
 | Eduardo (MOD-2) | Ajustes no kit B6 | Baixa |
@@ -154,7 +155,7 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 
 ## 7. I9 · Detecção de EPI (VER-3)
 
-**Para:** I9 · **Prioridade:** Baixa
+**Para:** I9 · **Prioridade:** — · *Resolvido: o I9 confirmou por escrito em 02/12, 16:56 UTC. Mensagem mantida como registro.*
 
 > Obrigado pelas respostas e pela calibração! Ficou assim: o I9 oficial é o da nuvem, com `ppe-a5-9`, e as regras do
 > A5 usam a confiança que vocês calibraram (0,30/0,40, `rules-a5-2`). O S2 já aceitou essas regras.
