@@ -156,7 +156,8 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       consoleB6.loadAlerts(ocorrencias.map((o) =>
         alertaParaConsole(o, alertas.get(o.alerta_id), oQue(o.epi, alertas.get(o.alerta_id)?.titulo), nomeZona(o.zona_id))));
       if (selecionada && !ocorrencias.some((o) => o.alerta_id === selecionada)) selecionada = null;
-      if (selecionada) renderInfo();
+      // Com o formulário de encerramento aberto, não redesenha o painel (quem digita perderia o foco).
+      if (selecionada) { if (!desligando) renderInfo(); }
       else renderVazio();
     } catch (e) {
       if (minha !== seq) return;
@@ -173,6 +174,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   }
 
   async function selecionar(id: string, abrirDesligamento = false) {
+    if (selecionada !== id) formAberto = null;
     selecionada = id;
     desligando = abrirDesligamento;
     const o = ocorrencias.find((x) => x.alerta_id === id);
@@ -232,30 +234,50 @@ export function paginaSupervisao(root: HTMLElement): () => void {
           class: 'btn perigo',
           disabled: !podeDesligar(u.papel),
           title: podeDesligar(u.papel) ? '' : 'Seu perfil não pode encerrar alertas.',
-          onclick: () => { desligando = !desligando; renderInfo(); },
+          onclick: () => { desligando = !desligando; if (!desligando) formAberto = null; renderInfo(); },
         }, 'Encerrar alerta…'),
       ),
       desligando && formDesligar(o.alerta_id),
     ]);
   }
 
+  // O formulário fica fora do renderInfo(): a busca a cada 10 s redesenha o painel, e o texto não pode se perder.
+  let formAberto: { id: string; el: HTMLElement } | null = null;
+
   function formDesligar(id: string) {
-    const motivo = h('textarea', { rows: 2, placeholder: 'Motivo (fica registrado no histórico)' });
-    return h('div', { class: 'form-desligar' }, motivo,
-      h('button', { class: 'btn perigo', onclick: () => void agir('off', id, motivo.value) }, 'Confirmar encerramento'));
+    if (formAberto?.id === id) return formAberto.el;
+    const motivo = h('textarea', { rows: 2, placeholder: 'Ex.: pessoa orientada e EPI colocado; falso alarme (reflexo na câmera)' }) as HTMLTextAreaElement;
+    const aviso = h('p', { class: 'erro', hidden: true }, 'Escreva o motivo do encerramento (pelo menos 3 letras). Ele fica registrado no histórico.');
+    const botao = h('button', { class: 'btn perigo' }, 'Confirmar encerramento') as HTMLButtonElement;
+    motivo.oninput = () => { aviso.hidden = true; };
+    botao.onclick = async () => {
+      if (motivo.value.trim().length < 3) { aviso.hidden = false; motivo.focus(); return; }
+      botao.disabled = true; // evita o duplo envio (o segundo voltaria "já encerrado")
+      botao.textContent = 'Encerrando…';
+      const ok = await agir('off', id, motivo.value.trim());
+      if (!ok) { botao.disabled = false; botao.textContent = 'Confirmar encerramento'; }
+    };
+    const el = h('div', { class: 'form-desligar' },
+      h('label', { class: 'campo' }, 'Motivo do encerramento (obrigatório)', motivo), aviso, botao);
+    formAberto = { id, el };
+    return el;
   }
 
-  async function agir(tipo: 'ack' | 'mute' | 'off', id: string, motivo?: string) {
+  async function agir(tipo: 'ack' | 'mute' | 'off', id: string, motivo?: string): Promise<boolean> {
     const u = sessao();
     try {
       if (tipo === 'ack') await api.reconhecer(id, u.usuario);
       else if (tipo === 'mute') await api.silenciar(id, u.usuario);
       else await api.desligar(id, u.usuario, u.papel, motivo);
       toast({ ack: 'Alerta reconhecido.', mute: 'Alerta silenciado por 15 minutos.', off: 'Alerta encerrado.' }[tipo]);
-      desligando = false;
+      if (tipo === 'off') { desligando = false; formAberto = null; }
       await carregar();
+      return true;
     } catch (e) {
       toast(e instanceof ApiError ? e.message : String(e), 'erro');
+      // Recusa do S3 (ex.: já encerrado por outra pessoa): atualiza a lista para mostrar o estado real.
+      if (e instanceof ApiError && e.status === 409) { desligando = false; formAberto = null; await carregar(); }
+      return false;
     }
   }
 

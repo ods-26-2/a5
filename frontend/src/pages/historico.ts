@@ -85,12 +85,14 @@ export function paginaHistorico(root: HTMLElement): () => void {
     }
   }
 
-  /** O 6c só devolve quem reconheceu e quem encerrou; quem silenciou e o motivo não voltam no alerta. */
+  /** O 6c só devolve quem reconheceu e quem encerrou; quem silenciou não volta no alerta.
+   *  O motivo do encerramento o A5 guarda (o S3 recebe, mas não devolve). */
   function quemAgiu(a: AlertaHistorico) {
     const linhas: string[] = [];
     if (a.reconhecido_por) linhas.push(`reconheceu: ${nomeDoAtor(a.reconhecido_por)} · ${dataHora(a.reconhecido_em!)}`);
     if (a.estado === 'MUTED' && a.silenciado_ate) linhas.push(`silenciado até ${dataHora(a.silenciado_ate)}`);
     if (a.encerrado_por) linhas.push(`encerrou: ${nomeDoAtor(a.encerrado_por)} · ${dataHora(a.encerrado_em!)}`);
+    if (a.motivo_encerramento) linhas.push(`motivo: ${a.motivo_encerramento}`);
     return linhas.length ? h('div', null, ...linhas.map((t) => h('div', { class: 'meta' }, t))) : '—';
   }
 

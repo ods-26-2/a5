@@ -44,11 +44,12 @@ class AlertaHistorico(AlertaA5):
     encerrado_por: str | None = None
     encerrado_em: datetime | None = None
     evidencia_url: str | None = None
+    motivo_encerramento: str | None = None  # guardado pelo A5 (o S3 recebe, mas nao devolve)
 
 
 class RegistroDesligamento(BaseModel):
-    """Resposta do desligamento manual (CLOSE aceito pelo S3). Nao e guardado no A5: o S3 grava
-    closed_by/closed_at e o historico vem de la."""
+    """Resposta do desligamento manual (CLOSE aceito pelo S3). O S3 grava closed_by/closed_at; o A5 guarda
+    o motivo, que o S3 nao devolve no alerta."""
     alerta_id: str
     usuario: str
     registrado_em: datetime

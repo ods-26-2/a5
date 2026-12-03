@@ -83,6 +83,7 @@ def test_desligamento_fecha_o_alerta_no_s3_e_tira_da_lista():
     assert A_PROD not in [a.alerta_id for a in service.alertas_ativos()]
     fechado = next(a for a in service.historico() if a.alerta_id == A_PROD)
     assert fechado.estado == "CLOSED" and fechado.encerrado_por == "user:supervisor.joana"
+    assert fechado.motivo_encerramento == "resolvido"  # o S3 nao devolve o motivo: vem do A5
 
 
 def test_historico_vem_do_s3_com_todos_os_estados_e_quem_agiu():

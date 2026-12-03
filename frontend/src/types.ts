@@ -162,6 +162,7 @@ export interface AlertaHistorico extends Alerta {
   encerrado_por: string | null;
   encerrado_em: string | null;
   evidencia_url: string | null;
+  motivo_encerramento?: string | null;
 }
 
 export type EstadoAlerta = AlertaHistorico['estado'];

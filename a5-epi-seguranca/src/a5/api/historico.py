@@ -13,7 +13,7 @@ from src.a5.modules.gestao_alertas.service import GestaoAlertasService
 router = APIRouter(prefix="/historico", tags=["historico-relatorios"])
 service = GestaoAlertasService()
 
-_COLUNAS = ["criado_em", "estado", "severidade", "zona_id", "epi", "pessoa_id", "alerta_id", "reconhecido_por", "reconhecido_em", "encerrado_por", "encerrado_em", "evidencia_url"]
+_COLUNAS = ["criado_em", "estado", "severidade", "zona_id", "epi", "pessoa_id", "alerta_id", "reconhecido_por", "reconhecido_em", "encerrado_por", "encerrado_em", "motivo_encerramento", "evidencia_url"]
 
 
 def _csv(linhas: list[list], cabecalho: list[str], nome: str) -> Response:

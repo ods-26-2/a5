@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from src.a5.auth.deps import exigir_login
 from src.a5.auth.models import Usuario
-from src.a5.auth.permissions import Papel
+from src.a5.auth.permissions import Papel, usuario_pode_desligar_alarme
 from src.a5.modules.gestao_alertas.models import AlertaA5, RegistroDesligamento
 from src.a5.modules.gestao_alertas.service import AcaoRecusada, GestaoAlertasService
 
@@ -33,7 +33,18 @@ def _s3_erros():
         yield
     except AcaoRecusada as exc:
         status = {"ALERT_NOT_FOUND": 404, "UNAUTHORIZED_ACTOR": 403, "INVALID_PAYLOAD": 422}.get(exc.codigo, 409)
-        raise HTTPException(status_code=status, detail=f"{exc.codigo}: {exc}")
+        explicacao = _EXPLICACAO.get(exc.codigo, f"A central de alertas recusou a ação: {exc}")
+        raise HTTPException(status_code=status, detail=f"{explicacao} ({exc.codigo})")
+
+
+# O que dizer na tela para cada recusa do S3 (o codigo vai junto, entre parenteses).
+_EXPLICACAO = {
+    "INVALID_TRANSITION": "O alerta já está em outro estado (por exemplo, já foi encerrado). A lista foi atualizada.",
+    "ALERT_NOT_FOUND": "Este alerta não existe mais na central de alertas.",
+    "UNAUTHORIZED_ACTOR": "A central de alertas recusou: seu usuário não tem permissão para esta ação.",
+    "INVALID_PAYLOAD": "A central de alertas recusou o pedido por estar incompleto.",
+}
+MOTIVO_MINIMO = 3
 
 
 def _autor(sessao: Usuario | None, usuario: str | None) -> str:
@@ -67,8 +78,13 @@ def desligar(alerta_id: str, req: DesligamentoRequest, sessao=Depends(exigir_log
     papel = sessao.papel if sessao else req.papel
     if papel is None:
         raise HTTPException(status_code=422, detail="Informe o papel (ou faca login).")
+    if not usuario_pode_desligar_alarme(papel):
+        raise HTTPException(status_code=403, detail="Seu perfil não pode encerrar alertas. Peça a um supervisor.")
+    motivo = (req.motivo or "").strip()
+    if len(motivo) < MOTIVO_MINIMO:
+        raise HTTPException(status_code=422, detail="Escreva o motivo do encerramento: ele fica registrado no histórico.")
     try:
         with _s3_erros():
-            return service.desligar_manualmente(alerta_id, _autor(sessao, req.usuario), papel, req.motivo)
+            return service.desligar_manualmente(alerta_id, _autor(sessao, req.usuario), papel, motivo)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))

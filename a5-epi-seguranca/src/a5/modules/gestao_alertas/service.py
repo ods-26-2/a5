@@ -16,6 +16,8 @@ from datetime import datetime, timedelta, timezone
 
 from src.a5.auth.permissions import Papel, usuario_pode_desligar_alarme
 from src.a5.config import settings
+from src.a5.db.session import sessao
+from src.a5.db.tables import AjusteRow
 from src.a5.integrations.contracts.ods import AcaoAlertaS3, AlertaS3Payload
 from src.a5.integrations.s3_client import S3Client, get_s3_client
 from src.a5.integrations.s4_client import S4Client, get_s4_client
@@ -37,6 +39,7 @@ def _contexto_da_mensagem(mensagem: str) -> tuple[str, str, int | None]:
     return (m["zona"], m["epi"], int(m["seg"]) * 1000) if m else ("", "", None)
 
 
+_MOTIVO = "motivo_encerramento:"  # chave em `ajustes` (motivo do CLOSE, por alerta)
 _SEVERIDADE = {"HIGH": "alta", "MEDIUM": "media", "LOW": "baixa"}
 _SEVERIDADE_S3 = {v: k for k, v in _SEVERIDADE.items()}
 
@@ -121,9 +124,20 @@ class GestaoAlertasService:
         if not usuario_pode_desligar_alarme(papel):
             raise PermissionError(f"Papel '{papel}' nao pode desligar o alarme manualmente.")
         self._enviar(AcaoAlertaS3(alert_id=alerta_id, action="CLOSE", actor=f"user:{usuario}", reason=motivo))
-        return RegistroDesligamento(
+        registro = RegistroDesligamento(
             alerta_id=alerta_id, usuario=usuario, registrado_em=datetime.now(timezone.utc), motivo=motivo
         )
+        if motivo:
+            # O S3 recebe o motivo (reason), mas nao o devolve no alerta: o A5 guarda para o historico.
+            with sessao() as s:
+                s.merge(AjusteRow(chave=f"{_MOTIVO}{alerta_id}", valor=registro.model_dump(mode="json")))
+        return registro
+
+    @staticmethod
+    def motivo_do_encerramento(alerta_id: str) -> str | None:
+        with sessao() as s:
+            r = s.get(AjusteRow, f"{_MOTIVO}{alerta_id}")
+            return (r.valor or {}).get("motivo") if r else None
 
     # ---- historico (S3: ods.s3.alerts.query) ------------------------------------------
 
@@ -137,6 +151,7 @@ class GestaoAlertasService:
             encerrado_por=alerta.closed_by,
             encerrado_em=alerta.closed_at,
             evidencia_url=self._s4.url_de_reproducao(clipe.media_uri, clipe.clip_id) if clipe else None,
+            motivo_encerramento=self.motivo_do_encerramento(alerta.alert_id) if alerta.closed_by else None,
         )
 
     def historico(

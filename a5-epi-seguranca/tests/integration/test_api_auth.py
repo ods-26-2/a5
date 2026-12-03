@@ -34,6 +34,10 @@ def test_papel_vem_da_sessao_e_nao_do_corpo():
     r = client.post("/alertas/0f1e2d3c-4b5a-4968-8776-655443322110/desligar", headers=op, json={"usuario": "x", "papel": "supervisor"})
     assert r.status_code == 403
     sup = _h("supervisor", "supervisor123")
+    # motivo e obrigatorio (fica no historico); o operador recebe 403 antes, sem motivo nenhum
+    for vazio in ({}, {"motivo": ""}, {"motivo": "  "}):
+        r = client.post("/alertas/0f1e2d3c-4b5a-4968-8776-655443322110/desligar", headers=sup, json=vazio)
+        assert r.status_code == 422 and "motivo" in r.json()["detail"]
     r = client.post("/alertas/0f1e2d3c-4b5a-4968-8776-655443322110/desligar", headers=sup, json={"motivo": "teste"})
     assert r.status_code == 200 and r.json()["usuario"] == "supervisor"
 
