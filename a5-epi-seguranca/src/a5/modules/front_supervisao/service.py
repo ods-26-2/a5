@@ -40,7 +40,7 @@ class FrontSupervisaoService:
         agora = agora or datetime.now(timezone.utc)
         ocorrencias = []
         for a in alertas:
-            clipe = self._s4.obter_clipe(a.clip_id) if a.clip_id else None
+            clipe = self._s4.clipe_do_alerta(a.clip_id, a.event_id)
             segundos = max(0, int((agora - a.criado_em).total_seconds()))
             ocorrencias.append(
                 OcorrenciaSupervisao(

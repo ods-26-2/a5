@@ -15,6 +15,7 @@ de B5, o A5 serve o conteudo em GET /registro/<artifact_id>/<n> (defina A5_REGIS
 """
 import logging
 import threading
+import time
 from datetime import datetime
 
 from pydantic import ValidationError
@@ -168,8 +169,20 @@ class S4ClientKafka(S4Client):
     def __init__(self, bus: Barramento):
         self._bus = bus
         self._clipes: dict[str, ClipeS4] = {}
+        self._por_evento: dict[str, ClipeS4] = {}
+        self._sem_clipe: dict[str, float] = {}  # event_id -> quando consultou e o S4 nao tinha (evita consultar a cada busca)
         self._trava = threading.Lock()
         bus.assinar("ods.s4.clip", self._ao_receber_clipe)
+
+    ESPERA_SEM_CLIPE_S = 60.0
+
+    def _guardar(self, clipe: ClipeS4) -> None:
+        self._clipes[clipe.clip_id] = clipe
+        atual = self._por_evento.get(clipe.event_id) if clipe.event_id else None
+        # Por evento, o video (CLIP) vale mais que a foto (SNAPSHOT); entre iguais, fica o primeiro.
+        if clipe.event_id and (atual is None or (atual.media_type == "SNAPSHOT" and clipe.media_type == "CLIP")):
+            self._por_evento[clipe.event_id] = clipe
+            self._sem_clipe.pop(clipe.event_id, None)
 
     def _ao_receber_clipe(self, env: dict) -> None:
         try:
@@ -178,7 +191,7 @@ class S4ClientKafka(S4Client):
             log.warning("ods.s4.clip descartado: payload fora do contrato (%s)", exc.errors()[0]["loc"])
             return
         with self._trava:
-            self._clipes[clipe.clip_id] = clipe
+            self._guardar(clipe)
 
     def obter_clipe(self, clip_id: str) -> ClipeS4 | None:
         with self._trava:
@@ -196,8 +209,34 @@ class S4ClientKafka(S4Client):
             return None  # nao existe ou ja expirou
         clipe = ClipeS4(**clipes[0])
         with self._trava:
-            self._clipes[clip_id] = clipe
+            self._guardar(clipe)
         return clipe
+
+    def clipe_do_evento(self, event_id: str) -> ClipeS4 | None:
+        """Do cache de ods.s4.clip; senao, ods.s4.clip.query por event_id (o S4 devolve todos os clipes do evento)."""
+        agora = time.monotonic()
+        with self._trava:
+            if event_id in self._por_evento:
+                return self._por_evento[event_id]
+            if agora - self._sem_clipe.get(event_id, -1e9) < self.ESPERA_SEM_CLIPE_S:
+                return None
+            self._sem_clipe[event_id] = agora
+        try:
+            reply = self._bus.requisitar(
+                consulta("ods.s4.clip.query", "S4", {"event_id": event_id}), settings.s4_clip_reply_schema,
+            )["payload"]
+        except ErroDoBarramento as exc:
+            log.warning("clipe do evento %s indisponivel: %s", event_id, exc)
+            return None
+        for item in reply.get("clips", []) if reply.get("status") == "OK" else []:
+            try:
+                clipe = ClipeS4(**item)
+            except ValidationError:
+                continue
+            with self._trava:
+                self._guardar(clipe)
+        with self._trava:
+            return self._por_evento.get(event_id)
 
     def url_de_reproducao(self, media_uri: str, clip_id: str | None = None) -> str:
         """Endereco HTTP do clipe, por A5_S4_PLAYBACK_BASE. O S4 serve a midia por clip_id

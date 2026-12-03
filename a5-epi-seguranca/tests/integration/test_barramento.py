@@ -285,6 +285,33 @@ def test_clipe_vem_do_evento_do_s4_ou_da_consulta_e_clipe_inexistente_e_none():
     assert s4.obter_clipe("6f7a8b9c-adbe-4fc0-8123-4d5e6f7a8b92") is None  # S4 mudo: o historico segue sem a evidencia
 
 
+def test_alerta_sem_clip_id_acha_o_clipe_pelo_event_id_do_s2():
+    """O S4 grava cada ods.s2.event com o mesmo event_id; se o alerta do S3 vier sem clip_id, o A5 acha pelo evento."""
+    evento, outro_evento = "7a8b9cad-becf-4d01-8234-5e6f7a8b9ca3", "8b9cadbe-cfd0-4e12-8345-6f7a8b9cadb4"
+    bus = BarramentoMemoria()
+    s4 = S4ClientKafka(bus)
+    # 1) pelo cache de ods.s4.clip: a foto chega antes, o video depois; vale o video
+    bus.injetar("ods.s4.clip", {**CLIPE, "clip_id": OUTRO, "event_id": evento, "media_type": "SNAPSHOT"}, produtor="S4")
+    bus.injetar("ods.s4.clip", {**CLIPE, "event_id": evento}, produtor="S4")
+    assert s4.clipe_do_alerta(None, evento).clip_id == CLIPE["clip_id"]
+    assert s4.clipe_do_alerta(NOVO, evento).clip_id == CLIPE["clip_id"]  # clip_id que o S4 nao acha: tenta o evento
+    # 2) fora do cache: consulta ods.s4.clip.query por event_id
+    pedidos = []
+    def responde(env):
+        pedidos.append(env.payload if hasattr(env, "payload") else env["payload"])
+        return {"status": "OK", "clips": [{**CLIPE, "clip_id": NOVO, "event_id": outro_evento}]}
+    bus.responder("ods.s4.clip.query", "ods.s4.clip.query.reply", responde)
+    assert s4.clipe_do_alerta(None, outro_evento).clip_id == NOVO
+    assert pedidos and "event_id" in str(pedidos[-1])
+    # 3) evento sem clipe: consulta uma vez e nao repete a cada busca da tela
+    bus.responder("ods.s4.clip.query", "ods.s4.clip.query.reply", lambda env: {"status": "OK", "clips": []})
+    n = len(bus.publicadas)
+    sem = "9cadbecf-d0e1-4f23-8456-7a8b9cadbec5"
+    assert s4.clipe_do_alerta(None, sem) is None and s4.clipe_do_alerta(None, sem) is None
+    assert len(bus.publicadas) == n + 1
+    assert s4.clipe_do_alerta(None, None) is None
+
+
 def test_url_de_reproducao_usa_a_base_configurada(monkeypatch):
     s4 = S4ClientKafka(BarramentoMemoria())
     assert s4.url_de_reproducao("s4://clips/c.mp4") == "s4://clips/c.mp4"  # sem base: a referencia, sem video falso

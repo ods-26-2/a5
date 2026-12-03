@@ -27,6 +27,16 @@ class S4Client(ABC):
     def url_de_reproducao(self, media_uri: str, clip_id: str | None = None) -> str:
         """Endereco que o front usa no <video> para o clipe (media_uri e clip_id do descritor)."""
 
+    def clipe_do_evento(self, event_id: str) -> ClipeS4 | None:
+        """Clipe gravado para um evento do S2 (o S4 grava cada ods.s2.event com o mesmo event_id). Reserva para
+        quando o alerta do S3 ainda nao trouxe o clip_id."""
+        return None
+
+    def clipe_do_alerta(self, clip_id: str | None, event_id: str | None) -> ClipeS4 | None:
+        """Pelo clip_id do alerta; sem ele (ou se o S4 nao achar esse clip_id), pelo event_id."""
+        clipe = self.obter_clipe(clip_id) if clip_id else None
+        return clipe or (self.clipe_do_evento(event_id) if event_id else None)
+
 
 class S4ClientMock(S4Client):
     INICIO = datetime(2026, 9, 23, 10, 14, 55, tzinfo=timezone.utc)

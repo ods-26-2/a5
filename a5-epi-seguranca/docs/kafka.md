@@ -78,7 +78,7 @@ existem para desenvolvimento local e testes (`A5_BUS=mock`). Para forçar um com
 | `ods.s3.alert_action.command` | A5 → S3 | reply `ods.s3.alert_action.reply`; chave de partição = `alert_id` |
 | `ods.s3.alerts.query` | A5 → S3 | reply `ods.s3.alerts.reply`, paginada por `next_from_at` |
 | `ods.s3.alert` | S3 → A5 | atualiza o alerta pelo `alert_id`; ignora `sequence` menor |
-| `ods.s4.clip` / `ods.s4.clip.query` | S4 ↔ A5 | cache do descritor; consulta por `clip_id` se ainda não chegou; reply em `ods.s4.clip.query.reply` |
+| `ods.s4.clip` / `ods.s4.clip.query` | S4 ↔ A5 | cache do descritor; consulta por `clip_id` se ainda não chegou; reply em `ods.s4.clip.query.reply`. Alerta sem `clip_id` (ou com um que o S4 não acha): o A5 procura pelo `event_id` do S2, porque o S4 grava cada `ods.s2.event` com o mesmo `event_id` |
 | `ods.session.started`, `ods.p4.frame` | P6 → A5 | câmeras e resolução para o cadastro de zonas (só leitura) |
 | `ods.i3.calibration` | I3 → A5 | homografia por câmera para a ZONES em METERS (só leitura) |
 

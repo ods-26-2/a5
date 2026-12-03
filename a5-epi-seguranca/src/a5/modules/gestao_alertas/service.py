@@ -143,7 +143,7 @@ class GestaoAlertasService:
 
     def _historico(self, alerta: AlertaS3Payload) -> AlertaHistorico:
         base = self._montar(alerta)
-        clipe = self._s4.obter_clipe(alerta.clip_id) if alerta.clip_id else None
+        clipe = self._s4.clipe_do_alerta(alerta.clip_id, alerta.event_id)
         return AlertaHistorico(
             **base.model_dump(),
             reconhecido_por=alerta.acknowledged_by,
