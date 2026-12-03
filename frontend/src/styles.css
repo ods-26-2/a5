@@ -68,7 +68,8 @@ input, select, textarea {
 }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
 input:disabled { opacity: .5; }
-textarea { width: 100%; resize: vertical; }
+/* Sem alca de redimensionar: a caixa acompanha a largura do painel (responsiva). */
+textarea { width: 100%; resize: none; }
 .campo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--mudo); }
 .campo.inline { flex-direction: row; align-items: center; gap: 8px; }
 .campo.mini { font-size: 11px; }
@@ -131,6 +132,10 @@ textarea { width: 100%; resize: vertical; }
 .detalhe .ods-player-container { max-width: none; }
 .detalhe-info h2 { font-size: 15px; font-weight: 600; }
 .form-desligar { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; align-items: flex-start; }
+/* O campo ocupa a largura do painel; o botao continua do tamanho do texto. */
+.form-desligar .campo { align-self: stretch; font-size: 13px; }
+.form-desligar textarea { min-height: 84px; line-height: 1.4; }
+.obrigatorio { color: var(--erro); font-weight: 700; }
 
 /* tabela */
 .tabela { width: 100%; border-collapse: collapse; margin-top: 8px; }

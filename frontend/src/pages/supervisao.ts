@@ -246,7 +246,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
 
   function formDesligar(id: string) {
     if (formAberto?.id === id) return formAberto.el;
-    const motivo = h('textarea', { rows: 2, placeholder: 'Ex.: pessoa orientada e EPI colocado; falso alarme (reflexo na câmera)' }) as HTMLTextAreaElement;
+    const motivo = h('textarea', { rows: 3, required: true, 'aria-required': 'true', placeholder: 'Ex.: pessoa orientada e EPI colocado; falso alarme (reflexo na câmera)' }) as HTMLTextAreaElement;
     const aviso = h('p', { class: 'erro', hidden: true }, 'Escreva o motivo do encerramento (pelo menos 3 letras). Ele fica registrado no histórico.');
     const botao = h('button', { class: 'btn perigo' }, 'Confirmar encerramento') as HTMLButtonElement;
     motivo.oninput = () => { aviso.hidden = true; };
@@ -258,7 +258,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       if (!ok) { botao.disabled = false; botao.textContent = 'Confirmar encerramento'; }
     };
     const el = h('div', { class: 'form-desligar' },
-      h('label', { class: 'campo' }, 'Motivo do encerramento (obrigatório)', motivo), aviso, botao);
+      h('label', { class: 'campo' }, h('span', null, 'Motivo do encerramento ', h('span', { class: 'obrigatorio', title: 'Obrigatório' }, '*')), motivo), aviso, botao);
     formAberto = { id, el };
     return el;
   }
