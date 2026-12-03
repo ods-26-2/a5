@@ -49,9 +49,9 @@ API do A5 sobre ele: `GET /cameras?somente_livres=true` e `GET /cameras/{id}/fra
 ## Zonas e banco de dados (cadastro do A5)
 
 A zona e cadastrada no A5 (`/zonas`): `id`, `nome`, `descricao`, `camera_id` (obrigatoria,
-**uma zona por camera**, imutavel), `poligono` normalizado [0,1] relativo ao quadro da
-camera (**vazio = quadro inteiro**) e turnos. Enquanto a zona esta ativa a camera some da
-lista de cameras livres; desativar ou apagar a zona libera a camera. A politica exige a zona
+imutavel; **uma camera pode ter varias zonas** desde 03/12, todas no mesmo ZONES da camera, que o S1
+aceita), `poligono` normalizado [0,1] relativo ao quadro da camera (**vazio = quadro inteiro**) e turnos.
+`GET /cameras` traz as zonas ativas de cada camera (`zonas_ids`). A politica exige a zona
 ja cadastrada e guarda um retrato dela (com camera e resolucao) em cada versao. Alterar
 poligono/nome da zona gera nova versao da politica e republica ZONES (S1), RULES (S2) e PPE_CATALOG (I9).
 Tudo isso fica no banco (`A5_DATABASE_URL`, padrao SQLite `a5.db`): usuarios, sessoes, EPIs, entradas de catalogo, zonas,

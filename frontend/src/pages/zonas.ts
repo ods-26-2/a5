@@ -86,13 +86,16 @@ export function paginaZonas(root: HTMLElement): () => void {
     const campoDesc = h('input', { type: 'text', value: zona?.descricao ?? '', placeholder: 'ex.: Linha de montagem, bloco A', disabled: !editavel });
 
     // --- câmera: escolhida só na criação; depois a zona fica presa a ela ---
-    const livres = cameras.filter((c) => c.disponivel);
+    // Uma câmera pode ter várias zonas (todas vão no mesmo ZONES ao S1): toda câmera serve.
+    const livres = cameras;
+    const outrasZonas = (c: Camera) => (c.zonas_ids ?? []).length;
     let camera: Camera | null = zona ? (cameras.find((c) => c.id === zona.camera_id) ?? null) : null;
     const campoCamera = zona
       ? h('input', { type: 'text', disabled: true, value: camera ? rotuloDaCamera(camera) : zona.camera_id })
       : h('select', { disabled: !editavel || livres.length === 0, onchange: () => void escolherCamera(campoCamera.value) },
-          h('option', { value: '' }, livres.length ? 'Escolha uma câmera livre…' : 'Nenhuma câmera livre'),
-          ...livres.map((c) => h('option', { value: c.id }, rotuloDaCamera(c))));
+          h('option', { value: '' }, livres.length ? 'Escolha uma câmera…' : 'Nenhuma câmera disponível'),
+          ...livres.map((c) => h('option', { value: c.id },
+            rotuloDaCamera(c) + (outrasZonas(c) ? ` · já tem ${outrasZonas(c)} zona(s)` : ''))));
 
     // --- área no quadro da câmera (B6 ZoneEditor sobre o quadro do P6) ---
     const salvo: Ponto[] = zona?.poligono ?? [];
@@ -229,8 +232,8 @@ export function paginaZonas(root: HTMLElement): () => void {
             h('label', { class: 'campo' }, zona ? 'Câmera (não muda)' : 'Câmera', campoCamera),
             h('label', { class: 'campo' }, 'Descrição', campoDesc)),
           avisoCalibracao,
-          !zona && livres.length === 0 && h('p', { class: 'aviso' }, 'Todas as câmeras já têm uma zona. Desative ou apague uma zona para liberar a câmera dela.'),
-          zona && !zona.ativa && h('p', { class: 'aviso' }, 'Zona desativada: não é monitorada, não aparece nas outras telas e a câmera dela fica livre para outra zona.'),
+          !zona && livres.length === 0 && h('p', { class: 'aviso' }, 'Nenhuma câmera disponível no momento.'),
+          zona && !zona.ativa && h('p', { class: 'aviso' }, 'Zona desativada: não é monitorada e não aparece nas outras telas.'),
           zona && h('p', { class: 'meta' }, 'Política: ',
             pol ? `exige ${pol.equipamentos_obrigatorios.map((e) => nomeDoEpi(e.epi_id, epis)).join(', ')}. ` : 'esta zona ainda não tem política. ',
             h('a', { href: '#/politicas' }, pol ? 'Ver' : 'Definir')),

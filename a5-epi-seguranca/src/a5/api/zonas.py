@@ -9,7 +9,7 @@ from src.a5.modules.gestao_alertas.service import GestaoAlertasService
 from src.a5.modules.politica_violacao.service import PoliticaViolacaoService
 from src.a5.modules.publicacao.service import PublicacaoService
 from src.a5.modules.zonas.models import AtualizarZona, NovaZona, ZonaCadastro
-from src.a5.modules.zonas.service import CameraInvalida, CameraOcupada, ZonaService
+from src.a5.modules.zonas.service import CameraInvalida, ZonaService
 
 router = APIRouter(prefix="/zonas", tags=["zonas"])
 service = ZonaService()
@@ -32,7 +32,7 @@ def criar_zona(nova: NovaZona, _=Depends(pode_configurar)):
         return zona
     except CameraInvalida as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except ValueError as exc:  # inclui CameraOcupada: id ou camera ja usados
+    except ValueError as exc:  # id ja usado
         raise HTTPException(status_code=409, detail=str(exc))
 
 
@@ -52,8 +52,6 @@ def atualizar_zona(zona_id: str, dados: AtualizarZona, _=Depends(pode_configurar
         raise HTTPException(status_code=404, detail=str(exc))
     except CameraInvalida as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except CameraOcupada as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
     if zona.ativa:
         politicas.reaplicar_zona(zona)
     publicacao.sincronizar()  # area nova, zona desativada/reativada: ZONES (e regras) mudam

@@ -61,36 +61,31 @@ def test_politica_usa_zona_cadastrada_e_mudar_geometria_gera_nova_versao():
     assert client.get("/politica/zonas/z-pol").json()["versao"] == 2
 
 
-def test_cameras_zona_ocupa_a_camera_e_desativar_libera():
+def test_camera_aceita_varias_zonas_e_todas_vao_no_mesmo_zones():
     todas = {c["id"]: c for c in client.get("/cameras").json()}
     assert todas["cam-galpao"]["disponivel"] and todas["cam-galpao"]["largura"] == 1920
-    livres = {c["id"] for c in client.get("/cameras?somente_livres=true").json()}
-    assert "cam-galpao" in livres
 
     _zona("z-cam-1", "cam-galpao")
-    livres = {c["id"] for c in client.get("/cameras?somente_livres=true").json()}
-    assert "cam-galpao" not in livres  # a camera sai da lista de cameras livres
-    ocupada = {c["id"]: c for c in client.get("/cameras").json()}["cam-galpao"]
-    assert ocupada["disponivel"] is False and ocupada["zona_id"] == "z-cam-1"
-
-    # outra zona na mesma camera: recusada; camera inexistente: 400
-    r = client.post("/zonas", json={"id": "z-cam-2", "camera_id": "cam-galpao"})
-    assert r.status_code == 409 and "z-cam-1" in r.json()["detail"]
-    assert client.post("/zonas", json={"id": "z-cam-2", "camera_id": "cam-fantasma"}).status_code == 400
+    _zona("z-cam-2", "cam-galpao")  # segunda zona na mesma camera: aceita
+    cam = {c["id"]: c for c in client.get("/cameras").json()}["cam-galpao"]
+    assert cam["disponivel"] and sorted(cam["zonas_ids"]) == ["z-cam-1", "z-cam-2"]
+    assert "cam-galpao" in {c["id"] for c in client.get("/cameras?somente_livres=true").json()}
+    assert client.post("/zonas", json={"id": "z-cam-3", "camera_id": "cam-fantasma"}).status_code == 400
 
     # a camera de uma zona nao muda
     assert client.put("/zonas/z-cam-1", json={"camera_id": "cam-solda"}).status_code == 400
     assert client.put("/zonas/z-cam-1", json={"camera_id": "cam-galpao", "nome": "ok"}).status_code == 200
 
-    # desativar libera a camera: outra zona pode usar; reativar a antiga passa a ser recusado
+    # desativar tira so aquela zona; reativar volta sem conflito
     client.delete("/zonas/z-cam-1")
-    assert "cam-galpao" in {c["id"] for c in client.get("/cameras?somente_livres=true").json()}
-    _zona("z-cam-2", "cam-galpao")
-    r = client.put("/zonas/z-cam-1", json={"ativa": True})
-    assert r.status_code == 409 and "z-cam-2" in r.json()["detail"]
-    # apagar de vez tambem libera
-    client.delete("/zonas/z-cam-2?definitivo=true")
+    cam = {c["id"]: c for c in client.get("/cameras").json()}["cam-galpao"]
+    assert cam["zonas_ids"] == ["z-cam-2"]
     assert client.put("/zonas/z-cam-1", json={"ativa": True}).json()["ativa"] is True
+
+    # as duas zonas saem no mesmo artefato ZONES da camera
+    from src.a5.modules.publicacao.service import PublicacaoService
+    conteudos, _ = PublicacaoService().montar_zones()
+    assert sorted(z.zone_id for z in conteudos["cam-galpao"].zones) == ["z-cam-1", "z-cam-2"]
 
 
 def test_frame_da_camera_vem_do_p6_mock():

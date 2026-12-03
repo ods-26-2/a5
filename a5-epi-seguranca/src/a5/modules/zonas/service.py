@@ -20,8 +20,6 @@ class CameraInvalida(ValueError):
     """A camera nao existe no P6 ou nao pode ser trocada."""
 
 
-class CameraOcupada(ValueError):
-    """A camera ja pertence a outra zona ativa."""
 
 
 def _agora() -> datetime:
@@ -38,12 +36,9 @@ class ZonaService:
     def camera(self, camera_id: str) -> CameraP6 | None:
         return next((c for c in self._p6.listar_cameras() if c.id == camera_id), None)
 
-    def zona_da_camera(self, camera_id: str, exceto: str | None = None) -> ZonaCadastro | None:
-        """Zona ativa que segura a camera (ignora `exceto`, util ao reativar/editar)."""
-        return next(
-            (z for z in self._repo.listar() if z.ativa and z.camera_id == camera_id and z.id != exceto),
-            None,
-        )
+    def zonas_da_camera(self, camera_id: str) -> list[ZonaCadastro]:
+        """Zonas ativas da camera. Uma camera pode ter varias zonas: todas vao no mesmo ZONES ao S1."""
+        return [z for z in self._repo.listar() if z.ativa and z.camera_id == camera_id]
 
     # ---- zonas ---------------------------------------------------------------
 
@@ -68,9 +63,6 @@ class ZonaService:
             raise ValueError(f"A zona '{nova.id}' ja existe{dica}.")
         if self.camera(nova.camera_id) is None:
             raise CameraInvalida(f"A camera '{nova.camera_id}' nao existe no P6.")
-        dona = self.zona_da_camera(nova.camera_id)
-        if dona is not None:
-            raise CameraOcupada(f"A camera '{nova.camera_id}' ja pertence a zona '{dona.id}'.")
         return self._repo.salvar(ZonaCadastro(**nova.model_dump(), atualizada_em=_agora()))
 
     def atualizar(self, zona_id: str, dados: AtualizarZona) -> ZonaCadastro:
@@ -79,12 +71,6 @@ class ZonaService:
             raise LookupError(f"Zona '{zona_id}' nao encontrada.")
         if dados.camera_id is not None and dados.camera_id != zona.camera_id:
             raise CameraInvalida("A camera de uma zona nao muda: crie outra zona para outra camera.")
-        if dados.ativa and not zona.ativa:
-            dona = self.zona_da_camera(zona.camera_id, exceto=zona_id)
-            if dona is not None:
-                raise CameraOcupada(
-                    f"Nao da para reativar: a camera '{zona.camera_id}' ja pertence a zona '{dona.id}'."
-                )
         campos = dados.model_dump(exclude_unset=True)
         campos.pop("camera_id", None)
         campos = {k: v for k, v in campos.items() if v is not None or k in ("nome", "descricao")}

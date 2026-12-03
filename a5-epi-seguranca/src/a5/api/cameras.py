@@ -17,8 +17,9 @@ class CameraDisponivel(BaseModel):
     nome: str
     largura: int
     altura: int
-    disponivel: bool  # False = ja pertence a uma zona ativa
-    zona_id: str | None = None
+    disponivel: bool = True  # sempre: uma camera pode ter varias zonas (mantido por compatibilidade)
+    zona_id: str | None = None  # primeira zona ativa da camera (compatibilidade); a lista completa e zonas_ids
+    zonas_ids: list[str] = []
     fonte: str
     # Calibracao (homografia) do I3: com ela a zona vai ao S1 em metros; sem ela, em pixels.
     calibrada: bool = False
@@ -28,18 +29,18 @@ class CameraDisponivel(BaseModel):
 
 @router.get("", response_model=list[CameraDisponivel])
 def listar_cameras(somente_livres: bool = False, _=Depends(exigir_login)):
-    """Cameras do P6. `somente_livres=true` e a lista usada ao criar uma zona: uma camera que
-    ja tem zona ativa sai dela."""
+    """Cameras do P6, com as zonas ativas de cada uma. Uma camera pode ter varias zonas, entao toda camera
+    serve para criar zona (`somente_livres` ficou so por compatibilidade e devolve todas)."""
     itens = []
     for c in get_p6_client().listar_cameras():
-        dona = zonas.zona_da_camera(c.id)
+        da_camera = zonas.zonas_da_camera(c.id)
         cal = get_i3_client().obter_calibracao(c.id) if settings.zonas_coordenadas == "METERS" else None
         itens.append(CameraDisponivel(
-            **c.model_dump(), disponivel=dona is None, zona_id=dona.id if dona else None,
+            **c.model_dump(), zona_id=da_camera[0].id if da_camera else None, zonas_ids=[z.id for z in da_camera],
             calibrada=cal is not None, space_id=cal.space_id if cal else None,
             coordenadas_s1="METERS" if cal else "PIXELS",
         ))
-    return [c for c in itens if c.disponivel] if somente_livres else itens
+    return itens
 
 
 @router.get("/{camera_id}/frame")

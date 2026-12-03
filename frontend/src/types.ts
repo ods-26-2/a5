@@ -15,13 +15,14 @@ export interface Zona {
   espaco_coordenadas?: 'imagem_normalizada'; // o editor B6 exporta coordenadas normalizadas [0,1]
 }
 
-/** Camera do P6 (fontes do Kafka, ou mock em desenvolvimento). `disponivel: false` = ja pertence a uma zona ativa (`zona_id`). */
+/** Camera do P6 (fontes do Kafka, ou mock em desenvolvimento). Pode ter varias zonas ativas (`zonas_ids`). */
 export interface Camera {
   id: string;
   nome: string;
   largura: number;
   altura: number;
   disponivel: boolean;
+  zonas_ids?: string[];
   zona_id: string | null;
   fonte: string;
   /** I3 tem homografia desta camera: a zona vai ao S1 em metros (METERS). */
