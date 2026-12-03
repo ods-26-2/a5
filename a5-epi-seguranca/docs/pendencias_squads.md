@@ -20,6 +20,9 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 - **I9:** resolvido e confirmado por escrito (16:56 UTC): o oficial é o da nuvem (`ods-i9`), com `ppe-a5-9` em todas as
   saídas desde 10:28 UTC; o grupo `I9-inf` está vazio (registro antigo da placa).
 - **SIS-1 (P3) e P6:** mensagens enviadas em 02/12; falta a resposta.
+- **S1 (03/12):** instância `s1-a5` configurada para `zones-a5-cam0`, com o registro do A5 autorizado; baixou a
+  `zones-a5-cam0-4` sozinho às 14:10:56 UTC. Na primeira versão as zonas valem já nos primeiros quadros (sem
+  `ods.session.started`); versões novas valem na sessão seguinte. Aceita várias zonas por câmera.
 - **Continua bloqueando o alerta real:** o `source_id` fixo do P3. Sem ele, nenhuma pessoa cai na zona do A5 e o S2 não
   tem o que avisar.
 
@@ -27,7 +30,7 @@ de prioridade. O A5 está no ar em http://136.111.254.249:8095 (e https://136-11
 |---|---|---|
 | SIS-1 (P3) | `source_id` fixo, resolução, vídeo de ≥ 15 s e horário do teste | Máxima |
 | S2 | Regras OK; falta `ods.s2.event`; como o S2 sabe a zona da pessoa | Máxima |
-| S1 | Aceitar `http(s)` no `uri`, `ods.s1.zone_occupancy` vazio, zona da câmera nova | Alta |
+| S1 | Resolvido o caminho automático (03/12): S1 acompanha `zones-a5-cam0` pelo registro HTTP. Falta só trocar para a câmera do P3 | Média |
 | S3 | Respondido (02/12): `clip_id` e `context` confirmados; falta encerrar os alertas de teste e acompanhar o primeiro real | Média |
 | S4 | **`event_id` no clipe** (sem ele o alerta não traz `clip_id`); nome da resposta; endereço fixo | Alta |
 | P6 / TRA-2 | `ods.session.started`, `epi.mp4` no banco de cenários, matriz de aprovação | Média |
