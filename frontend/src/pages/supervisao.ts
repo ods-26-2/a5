@@ -1,7 +1,7 @@
 import { AlertConsole } from '../../vendor/b6/b6-alert-console/b6_alert_console';
 import { OverlayPlayer } from '../../vendor/b6/b6-overlay-player/b6_overlay_player';
 import { alertaParaConsole, resolverEpi, timelineDaOcorrencia, urlDoVideo } from '../adapters/b6';
-import { api, ApiError } from '../api';
+import { api, ApiError, ehFalhaPassageira } from '../api';
 import { chaveDeNotificacao, devemNotificar, devemTocarSom } from '../avisos';
 import { SEVERIDADE, nomeDaZona, nomeDoEpi } from '../rotulos';
 import { podeDesligar, sessao } from '../session';
@@ -96,7 +96,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   const painel = h('section', { class: 'painel detalhe' });
   const info = h('div', { class: 'detalhe-info' });
   // Uma busca que falhou por rede (Wi-Fi, proxy) não apaga a tela: mantém o que já estava e avisa aqui.
-  const avisoConexao = h('p', { class: 'aviso', hidden: true }, 'Sem conexão com o servidor do A5. Mostrando os últimos dados; tentando de novo…');
+  const avisoConexao = h('p', { class: 'aviso', hidden: true }, 'Sem resposta do servidor do A5 (sem internet ou servidor reiniciando). Mostrando os últimos dados; tentando de novo…');
   let carregouUmaVez = false;
 
   root.append(
@@ -161,7 +161,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       else renderVazio();
     } catch (e) {
       if (minha !== seq) return;
-      if (carregouUmaVez && e instanceof ApiError && e.status === 0) { avisoConexao.hidden = false; return; }
+      if (carregouUmaVez && ehFalhaPassageira(e)) { avisoConexao.hidden = false; return; }
       limpar(painel);
       painel.append(h('p', { class: 'erro' }, e instanceof Error ? e.message : String(e)));
     }

@@ -7,6 +7,10 @@ import type {
 
 const BASE = '/api';
 
+/** Falha passageira (sem rede ou servidor reiniciando): a tela mantem os dados e tenta de novo. */
+export const ehFalhaPassageira = (e: unknown): boolean =>
+  e instanceof ApiError && (e.status === 0 || (e.status >= 502 && e.status <= 504));
+
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
     super(message);
@@ -53,6 +57,10 @@ async function fetchAutenticado(path: string, init?: RequestInit): Promise<Respo
     if (resp.status === 401 && t) {
       encerrarSessao();
       aoExpirar();
+    }
+    // 502/503/504: o nginx nao alcancou o backend (reinicio de alguns segundos, por exemplo num deploy).
+    if (resp.status >= 502 && resp.status <= 504) {
+      throw new ApiError('O servidor do A5 está reiniciando ou fora do ar. Tente de novo em instantes.', resp.status);
     }
     throw new ApiError(mensagemDeErro(detail, `Erro ${resp.status}`), resp.status);
   }

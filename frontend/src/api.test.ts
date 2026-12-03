@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, definirAoExpirar, q } from './api';
+import { api, ApiError, definirAoExpirar, ehFalhaPassageira, q } from './api';
 import { encerrarSessao, iniciarSessao, temSessao, token } from './session';
 
 const resposta = (corpo: unknown, status = 200) =>
@@ -24,6 +24,15 @@ describe('api', () => {
     const init = f.mock.calls[0][1] as RequestInit;
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
     expect(init.method).toBe('POST');
+  });
+
+  it('502 (servidor reiniciando) vira falha passageira com mensagem clara', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>Bad Gateway</html>', { status: 502 }));
+    const erro = await api.zonas().catch((e) => e);
+    expect(erro).toMatchObject({ status: 502, message: 'O servidor do A5 está reiniciando ou fora do ar. Tente de novo em instantes.' });
+    expect(ehFalhaPassageira(erro)).toBe(true);
+    expect(ehFalhaPassageira(new ApiError('x', 0))).toBe(true);
+    expect(ehFalhaPassageira(new ApiError('x', 409))).toBe(false);
   });
 
   it('401 com sessão encerra a sessão e avisa a tela', async () => {
