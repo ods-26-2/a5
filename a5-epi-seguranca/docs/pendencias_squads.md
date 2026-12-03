@@ -46,8 +46,8 @@ O que falta para o primeiro alerta real do A5:
   estático, então o A5 passou a ler o endereço de `A5_S4_MIDIA_URL` (troca sem recompilar).
 - **P6:** resolvido. O vídeo de 64 s é o oficial do `rec-epi-01` (`cam-epi`), com o gabarito na label.
 - **TRA-2:** o A5 não entra na matriz de aprovação.
-- **TRA-1 / B2:** retenção do broker em 7 dias e sem limite de espaço; sem limpeza até sexta. O IP do broker pode
-  mudar se os créditos do Google acabarem: no A5 ele já fica em `A5_KAFKA_BOOTSTRAP`, no `.env` da VM.
+- **TRA-1 / B2:** retenção do broker em 7 dias e sem limite de espaço; sem limpeza até sexta.  O B2 resolveu os
+  créditos, e o IP do broker não muda. Mesmo assim, no A5 ele fica em `A5_KAFKA_BOOTSTRAP`, no `.env` da VM.
 - **P3:** respondeu que o `source_id` é gerado na origem pelo P4, e que o P3 só mantém os contêineres de pé.
 
 ## Por squad
@@ -110,7 +110,8 @@ Sem medidas do chão, a câmera não é calibrada. As zonas seguem em pixels, o 
 
 ### TRA-1 / B2 · Resolvido
 
-Retenção em 7 dias, sem limite de espaço, e nenhuma limpeza até sexta. Se o broker mudar de IP, trocar
+Retenção em 7 dias, sem limite de espaço, e nenhuma limpeza até sexta. O IP do broker não muda (o B2 resolveu os
+créditos). Se um dia mudar, trocar
 `A5_KAFKA_BOOTSTRAP` no `.env` da VM e rodar `docker compose up -d backend`.
 
 ### MOD-2 · Prioridade baixa
