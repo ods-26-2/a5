@@ -38,9 +38,9 @@ Todo o resto da integração já foi testado.
 - **S3:** ciclo completo testado. O operador é barrado no A5 e no S3 (`UNAUTHORIZED_ACTOR`); o supervisor encerrou os
   dois alertas de teste em 03/12, às 13:50 UTC.
 - **A5:**
-  - o motivo do encerramento ficou obrigatório e aparece no Histórico e no CSV;
-  - o artefato é registrado antes de ser anunciado, e as versões antigas continuam disponíveis;
-  - as zonas ficam em pixels.
+    - o motivo do encerramento ficou obrigatório e aparece no Histórico e no CSV;
+    - o artefato é registrado antes de ser anunciado, e as versões antigas continuam disponíveis;
+    - as zonas ficam em pixels.
 - **P3:** os disparos de 03/12 usam `source_id` fixo com o nome da equipe (`VER6`) e duram cerca de 30 a 60 s.
 - **I9:** resolvido; confirmação por escrito em 02/12, às 16:56 UTC.
 
@@ -51,9 +51,9 @@ Todo o resto da integração já foi testado.
 - **Situação:** pelos disparos de hoje, o orquestrador já usa o nome da equipe como `source_id` (`VER6`) e roda por
   tempo suficiente.
 - **Falta:**
-  - confirmar que o vídeo do A5 (`epi.mp4`) sai como **`VER3`**, em 1920x1080;
-  - combinar o horário do teste;
-  - mandar o `epi.mp4` para fazermos o gabarito (e ao I3, se der).
+    - confirmar que o vídeo do A5 (`epi.mp4`) sai como **`VER3`**, em 1920x1080;
+    - combinar o horário do teste;
+    - mandar o `epi.mp4` para fazermos o gabarito (e ao I3, se der).
 
 > Olá, SIS-1! Vimos que os disparos de hoje já saem com `source_id` fixo (`VER6`) e duram cerca de 1 min. Ótimo! Para
 > o A5: o `epi.mp4` vai sair como **`VER3`**? Ele é 1920x1080? Com o nome confirmado, cadastramos a câmera e a zona
@@ -75,9 +75,9 @@ Todo o resto da integração já foi testado.
 
 - **Situação:** o vídeo abre no A5 pelo `clip_id`.
 - **Falta:**
-  - **`event_id` no clipe**: os clipes chegam com `event_id: null`, e sem ele o S3 não liga o clipe ao alerta;
-  - o nome da resposta da consulta (`ods.s4.clip.query.reply`);
-  - se o endereço `34.46.113.131:18084` é fixo.
+    - **`event_id` no clipe**: os clipes chegam com `event_id: null`, e sem ele o S3 não liga o clipe ao alerta;
+    - o nome da resposta da consulta (`ods.s4.clip.query.reply`);
+    - se o endereço `34.46.113.131:18084` é fixo.
 - **Mensagem:** já enviada em 02/12. Cobrar a resposta.
 
 ### S1 · Prioridade média
@@ -94,8 +94,8 @@ Todo o resto da integração já foi testado.
 ### P6 / TRA-2 · Prioridade média
 
 - **Falta:**
-  - colocar o `epi.mp4` no banco de cenários;
-  - a linha do A5 na matriz de aprovação.
+    - colocar o `epi.mp4` no banco de cenários;
+    - a linha do A5 na matriz de aprovação.
 - **Mensagem:** enviada em 02/12. O `ods.session.started` deixou de ser necessário para a primeira versão das zonas
   (o S1 confirmou).
 
@@ -119,8 +119,8 @@ Todo o resto da integração já foi testado.
 ## Próximos passos do A5
 
 1. Quando o P3 confirmar o nome:
-   - cadastrar a câmera (`VER3`, 1920x1080) e desenhar a zona com a política;
-   - publicar a `zones-a5-VER3-1` e a `rules-a5-3`;
-   - avisar o S1.
+    - cadastrar a câmera (`VER3`, 1920x1080) e desenhar a zona com a política;
+    - publicar a `zones-a5-VER3-1` e a `rules-a5-3`;
+    - avisar o S1.
 2. Montar o gabarito do `epi.mp4`: de que segundo a que segundo cada pessoa está sem capacete ou colete.
 3. No teste: medir o tempo da violação até o alerta, encerrar com o supervisor e guardar os logs.
