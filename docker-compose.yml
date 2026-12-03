@@ -79,6 +79,14 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
+    environment:
+      # Endereco do S4 para o video dos clipes (/s4-midia/). O IP do S4 nao e estatico: se mudar, troque
+      # no .env e rode `docker compose up -d frontend` (nao precisa recompilar).
+      A5_S4_MIDIA_URL: ${A5_S4_MIDIA_URL:-http://34.46.113.131:18084}
+      NGINX_ENVSUBST_FILTER: ^A5_
+    volumes:
+      # Config do nginx montada (e nao so copiada na imagem): mudar o nginx nao exige rebuild.
+      - ./frontend/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
     ports:
       # 8095 (porta liberada no firewall do GCP; o /registro tambem passa por aqui).
       - "${A5_FRONTEND_PORT:-8095}:80"

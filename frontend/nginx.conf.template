@@ -27,8 +27,9 @@ server {
 
     # Midia dos clipes do S4 (rota GET /api/v1/clips/{clip_id}/media, sem autenticacao). Repassada aqui porque o
     # S4 so tem HTTP e o A5 roda em HTTPS: o navegador bloquearia o <video> como conteudo misto. Range (seek) passa.
+    # O endereco do S4 vem de A5_S4_MIDIA_URL (o IP do S4 nao e estatico): o nginx troca a variavel ao subir.
     location /s4-midia/ {
-        proxy_pass http://34.46.113.131:18084/api/v1/clips/;
+        proxy_pass ${A5_S4_MIDIA_URL}/api/v1/clips/;
         proxy_http_version 1.1;
         proxy_set_header Range $http_range;
         proxy_set_header If-Range $http_if_range;
