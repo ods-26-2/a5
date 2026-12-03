@@ -1,6 +1,6 @@
 # Pendências do A5 com os outros squads
 
-A5 · EPI Segurança · Squad VER-3 · atualizado em **03/12/2026, 17:40 UTC**
+A5 · EPI Segurança · Squad VER-3 · atualizado em **03/12/2026, 18:00 UTC**
 
 O A5 está no ar em http://136.111.254.249:8095. Artefatos vigentes: `ppe-a5-11`, `zones-a5-cam-epi-1`,
 `zones-a5-cam0-6`, `rules-a5-4` (aplicada pelo S2) e `routing-a5-3` (severidade Alta). Dados lidos no broker da
@@ -13,7 +13,8 @@ A câmera do teste é a **`cam-epi`**: o nome que o P6 já usa no cenário `rec-
 
 O que falta para o primeiro alerta real do A5:
 
-1. **P3:** rodar o vídeo de 64 s com `source_id` `cam-epi` (`./inf.sh i1 VER3 1500 cam-epi`).
+1. **P3 / P4:** rodar o vídeo de 64 s na Jetson com `source_id` `cam-epi`. O P3 diz que o nome vem do P4; se o
+   vídeo for lido direto pelo I1, basta o P3 rodar `./inf.sh i1 VER3 1500 cam-epi`.
 2. **S1:** passar a acompanhar `zones-a5-cam-epi`.
 3. **S2:** gerar o `ods.s2.event`. Até agora não gerou nenhum, nem para o A3.
 4. **S3:** confirmar que pede o clipe ao S4 com o `event_id` do evento do S2.
@@ -23,7 +24,7 @@ O que falta para o primeiro alerta real do A5:
 | Etapa | Situação |
 |---|---|
 | A5 publica os artefatos (catálogo, zonas, regras, roteamento) | ok, com a zona da `cam-epi`; reanunciados a cada 10 min |
-| P3 roda o vídeo na Jetson (I1, I2) | Falta rodar o vídeo de 64 s como `cam-epi` |
+| P3/P4 rodam o vídeo na Jetson (I1, I2) | Falta rodar o vídeo de 64 s como `cam-epi` (P3 aponta o P4 como dono do nome) |
 | I9 avalia o EPI | ok: usa o catálogo do A5 (confirmado por escrito) |
 | S1 recebe as zonas | ok: baixa sozinho do registro do A5; falta trocar para `zones-a5-cam-epi` |
 | S1 diz a zona da pessoa | ok para o A3 (`VER6`); falta a `cam-epi` |
@@ -45,17 +46,25 @@ O que falta para o primeiro alerta real do A5:
   estático, então o A5 passou a ler o endereço de `A5_S4_MIDIA_URL` (troca sem recompilar).
 - **P6:** resolvido. O vídeo de 64 s é o oficial do `rec-epi-01` (`cam-epi`), com o gabarito na label.
 - **TRA-2:** o A5 não entra na matriz de aprovação.
+- **TRA-1 / B2:** retenção do broker em 7 dias e sem limite de espaço; sem limpeza até sexta. O IP do broker pode
+  mudar se os créditos do Google acabarem: no A5 ele já fica em `A5_KAFKA_BOOTSTRAP`, no `.env` da VM.
+- **P3:** respondeu que o `source_id` é gerado na origem pelo P4, e que o P3 só mantém os contêineres de pé.
 
 ## Por squad
 
-### SIS-1 (P3) · Prioridade máxima
+### SIS-1 (P3) e P4 · Prioridade máxima
 
+- **Situação:** o P3 diz que o `source_id` vem do P4 e que ele só mantém os contêineres de pé. Pelo código da Jetson,
+  há dois caminhos:
+    - **o I1 lê o `.mp4` direto** (pedido `START` com `source`): o nome é o do pedido, ou seja, o terceiro parâmetro de
+      `./inf.sh i1 VER3 1500 cam-epi`. Depende só do P3;
+    - **o vídeo passa pelo P4** (modo arquivo, `"source": "video"`): o P4 põe o nome no cabeçalho do quadro, e o I1
+      publica com ele. Hoje sai `file_<nome do arquivo>` (por exemplo `file_VER3`).
 - **Falta:**
-    - colocar o vídeo de 64 s na pasta de vídeos como `VER3.mp4`;
-    - rodar com `source_id` `cam-epi`: `./inf.sh i1 VER3 1500 cam-epi`;
-    - confirmar que o mesmo nome sai em `ods.i1.detections`, no I2 e no `ods.i9.ppe_compliance`;
-    - combinar o horário e mandar os logs do I1 e do I2 depois do disparo.
-- **Mensagem:** e-mail consolidado enviado em 03/12 (corrigir o nome para `cam-epi`, se tiver saído como `VER3`).
+    - definir o caminho e fazer o vídeo de 64 s sair como **`cam-epi`**, em 1920x1080;
+    - se for pelo P4: saber se o modo arquivo toca no ritmo real (24 fps) e se repete o vídeo;
+    - combinar o horário e guardar os logs do P4, do I1 e do I2.
+- **Mensagem:** enviada ao P4 em 03/12, com cópia ao P3.
 
 ### S1 · Prioridade máxima
 
@@ -99,9 +108,10 @@ a VM deles reiniciar: nesse caso, trocar `A5_S4_MIDIA_URL` no `.env` da VM.
 
 Sem medidas do chão, a câmera não é calibrada. As zonas seguem em pixels, o que basta para a demonstração.
 
-### TRA-1 / B2 · Prioridade baixa
+### TRA-1 / B2 · Resolvido
 
-Retenção maior (ou compactação) em `ods.artifact.published`. O A5 contorna com o reanúncio a cada 10 min.
+Retenção em 7 dias, sem limite de espaço, e nenhuma limpeza até sexta. Se o broker mudar de IP, trocar
+`A5_KAFKA_BOOTSTRAP` no `.env` da VM e rodar `docker compose up -d backend`.
 
 ### MOD-2 · Prioridade baixa
 
@@ -113,7 +123,7 @@ O I9 confirmou por escrito. O A5 não entra na matriz da TRA-2.
 
 ## Próximos passos do A5
 
-1. Quando o S1 confirmar o download da `zones-a5-cam-epi-1`, avisar o P3 para rodar o vídeo.
+1. Quando o S1 confirmar o download da `zones-a5-cam-epi-1`, avisar o P3/P4 para rodar o vídeo.
 2. No teste:
     - medir o tempo da violação até o alerta;
     - conferir se a confiança do I9 para "capacete ausente" fica acima de 0,40 (abaixo disso o S2 marca o resultado
