@@ -201,3 +201,41 @@ def test_zona_com_poligono_invalido_e_recusada():
 def test_politica_sem_equipamentos_e_recusada():
     with pytest.raises(ValidationError):
         NovaPolitica(zona={"id": "z"}, equipamentos_obrigatorios=[])
+
+
+def test_zones_fica_no_registro_antes_do_anuncio(monkeypatch):
+    """O S1 baixa a versao assim que recebe o anuncio: ela ja precisa estar no registro (sem 404/410)."""
+    from fastapi.testclient import TestClient
+
+    from src.a5.main import app
+
+    monkeypatch.setattr(settings, "zonas_coordenadas", "PIXELS")
+    s1 = get_s1_client()
+    original = s1.publicar_zonas
+    vistos = []
+
+    def publicar(d, conteudo):
+        n = d.artifact_version.rsplit("-", 1)[1]
+        vistos.append(TestClient(app).get(f"/registro/{d.artifact_id}/{n}").status_code)
+        return original(d, conteudo)
+
+    monkeypatch.setattr(s1, "publicar_zonas", publicar)
+    service, _ = _service()
+    service.definir_politica(_nova(zona_id="zona-2"))
+    assert vistos and set(vistos) == {200}
+
+
+def test_camera_sem_resolucao_conhecida_nao_publica_zones(monkeypatch):
+    from src.a5.integrations.p6_client import get_p6_client
+    from src.a5.modules.publicacao.service import PublicacaoService
+
+    monkeypatch.setattr(settings, "zonas_coordenadas", "PIXELS")
+    _service()  # cria zonas em cam-galpao, cam-doca e cam-solda
+
+    class P6SemDoca:
+        def listar_cameras(self):
+            return [c for c in get_p6_client().listar_cameras() if c.id != "cam-doca"]
+
+    conteudos, erros = PublicacaoService(p6=P6SemDoca()).montar_zones()
+    assert "cam-doca" not in conteudos and "resolucao" in erros["zones-a5-cam-doca"].lower()
+    assert "cam-galpao" in conteudos  # as outras cameras seguem normalmente

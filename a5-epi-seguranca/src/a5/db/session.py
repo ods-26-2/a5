@@ -112,7 +112,7 @@ def limpar_dados_de_configuracao() -> None:
 
     init_db()
     with sessao() as s:
-        for modelo in (t.ArtefatoPublicadoRow, t.TurnoRow, t.PoliticaRow, t.CatalogoEntradaRow, t.ZonaRow, t.RotaAlertaRow, t.AjusteRow, t.CameraP6Row):
+        for modelo in (t.ArtefatoPublicadoRow, t.ArtefatoVersaoRow, t.TurnoRow, t.PoliticaRow, t.CatalogoEntradaRow, t.ZonaRow, t.RotaAlertaRow, t.AjusteRow, t.CameraP6Row):
             s.query(modelo).delete()
     from src.a5.db.seed import semear_rotas
 

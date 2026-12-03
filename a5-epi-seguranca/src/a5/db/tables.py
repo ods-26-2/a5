@@ -98,6 +98,22 @@ class ArtefatoPublicadoRow(Base):
     conteudo: Mapped[dict] = mapped_column(JSON)
 
 
+class ArtefatoVersaoRow(Base):
+    """Historico imutavel: cada versao publicada, com o conteudo exato que o registro serve.
+    Quem fixou uma versao antiga (ou leu um anuncio antigo) continua conseguindo baixa-la."""
+
+    __tablename__ = "artefatos_versoes"
+
+    artifact_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    numero_versao: Mapped[int] = mapped_column(Integer, primary_key=True)
+    artifact_version: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(32))
+    hash_sha256: Mapped[str] = mapped_column(String(64))  # dos bytes servidos (o do descritor)
+    publicado_em: Mapped[datetime] = mapped_column(DataHoraUTC)
+    descritor: Mapped[dict] = mapped_column(JSON)
+    conteudo: Mapped[dict] = mapped_column(JSON)
+
+
 class RotaAlertaRow(Base):
     """Rota de alerta do A5 (artefato ROUTING): severidade, destinatarios e canais. Uma linha so
     (`status` = "ROTA"); o S3 aceita uma rota por tipo de evento."""

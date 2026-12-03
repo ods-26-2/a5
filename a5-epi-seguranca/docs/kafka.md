@@ -95,7 +95,11 @@ O nome do tópico é o próprio schema (6c: "um tópico por schema"), o mesmo us
 ## Registro de artefatos (`uri` do descritor)
 
 O conteúdo não viaja no anúncio: o consumidor baixa o artefato pela `uri`. Como não existe o registro de B5, o A5 serve
-o conteúdo em `GET /registro/<artifact_id>/<n>` (sem login, só a versão vigente; versão antiga responde 410).
+o conteúdo em `GET /registro/<artifact_id>/<n>` (sem login). Cada versão fica guardada e é servida sempre com os
+mesmos bytes (desde 03/12; versões substituídas antes disso respondem 410, e versão que ainda não existe, 404). O A5
+**registra a versão antes de anunciar**: quem recebe o anúncio já a encontra no registro. Se o anúncio falhar, a versão
+registrada sai no reanúncio seguinte (até 10 min). Câmera sem resolução conhecida não gera ZONES (o S1 fica com a
+última versão boa). As zonas vão em PIXELS (`A5_ZONAS_COORDENADAS=PIXELS`) até a calibração do I3 ser validada com o S1.
 
 - `A5_REGISTRY_BASE_URL` precisa ser um endereço **HTTP alcançável pelos outros squads**. Na VM:
   `http://136.111.254.249:8095/registro` (o nginx do frontend repassa para o backend). Sem essa variável a `uri` fica

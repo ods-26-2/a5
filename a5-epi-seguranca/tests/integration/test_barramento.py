@@ -308,7 +308,7 @@ def test_registro_serve_o_conteudo_da_versao_vigente():
     r = c.get("/registro/rules-a5/1")
     assert r.status_code == 200 and r.headers["x-artifact-version"] == "rules-a5-1"
     assert r.json()["rules"][0]["min_confidence"] == 0.30
-    assert c.get("/registro/rules-a5/9").status_code == 410
+    assert c.get("/registro/rules-a5/9").status_code == 404  # versao que ainda nao existe
     assert c.get("/registro/nao-existe/1").status_code == 404
 
 
@@ -634,7 +634,13 @@ def test_regras_novas_ganham_versao_nova_e_message_id_novo(monkeypatch):
     cmds = _do_s2(bus, "ods.s2.rules.command")
     assert [c["payload"]["artifact_version"] for c in cmds] == ["rules-a5-1", "rules-a5-2"]
     assert cmds[0]["message_id"] != cmds[1]["message_id"]
-    assert TestClient(app).get("/registro/rules-a5/1").status_code == 410  # versao substituida
+    # versoes sao imutaveis: a substituida continua servida, com os mesmos bytes (o hash do anuncio confere)
+    c = TestClient(app)
+    v1, v2 = c.get("/registro/rules-a5/1"), c.get("/registro/rules-a5/2")
+    assert v1.status_code == v2.status_code == 200
+    assert v1.headers["x-artifact-version"] == "rules-a5-1" and v1.content != v2.content
+    from src.a5.modules.publicacao.service import hash_conteudo
+    assert v1.headers["x-artifact-hash"] == hash_conteudo(v1.json())
 
 
 def test_versao_minima_das_rules_pula_versoes_ja_usadas_fora_do_banco(monkeypatch):

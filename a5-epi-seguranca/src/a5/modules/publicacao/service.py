@@ -29,7 +29,7 @@ from uuid import uuid4
 
 from src.a5.config import settings
 from src.a5.db.session import sessao
-from src.a5.db.tables import AjusteRow, ArtefatoPublicadoRow
+from src.a5.db.tables import AjusteRow, ArtefatoPublicadoRow, ArtefatoVersaoRow
 from src.a5.integrations.contracts.artefatos import (
     ConteudoPpeCatalog,
     ConteudoRegras,
@@ -136,7 +136,11 @@ class PublicacaoService:
             if calibracao is not None:
                 largura, altura = calibracao.image_width, calibracao.image_height
             else:
-                largura, altura = resolucao.get(camera, (1, 1))
+                largura, altura = resolucao.get(camera) or (0, 0)
+                if largura <= 1 or altura <= 1:
+                    # Sem a resolucao real, os pixels sairiam errados: nao publica e o S1 fica com a ultima versao boa.
+                    erros[f"zones-a5-{camera}"] = "Resolucao real da camera desconhecida; ZONES nao publicado."
+                    continue
             try:
                 itens = []
                 for z in zonas:
@@ -222,6 +226,11 @@ class PublicacaoService:
             r.descritor = d.model_dump(mode="json")
             r.conteudo = conteudo
             s.merge(r)
+            s.merge(ArtefatoVersaoRow(
+                artifact_id=d.artifact_id, numero_versao=int(d.artifact_version.rsplit("-", 1)[1]),
+                artifact_version=d.artifact_version, kind=d.kind, hash_sha256=d.hash_sha256,
+                publicado_em=d.valid_from, descritor=d.model_dump(mode="json"), conteudo=conteudo,
+            ))
 
     # ---- envio ------------------------------------------------------------------------
 
@@ -256,11 +265,17 @@ class PublicacaoService:
                 conteudo = montar(d)
                 servido = conteudo.model_dump(mode="json") if hasattr(conteudo, "model_dump") else conteudo
                 d.hash_sha256 = hash_conteudo(servido)  # o que o consumidor baixa do registro
-                enviar(d, conteudo)
-                self._registrar(d, destino, servido, h)
-                enviados.append(d.artifact_version)
             except Exception as exc:  # o proximo sincronizar() tenta de novo
-                log.warning("Falha ao enviar %s: %s", artifact_id, exc)
+                log.warning("Falha ao montar %s: %s", artifact_id, exc)
+                erros[artifact_id] = str(exc)
+                return
+            # Registra ANTES de anunciar: quem recebe o anuncio ja encontra a versao no registro (sem 404/410).
+            self._registrar(d, destino, servido, h)
+            try:
+                enviar(d, conteudo)
+                enviados.append(d.artifact_version)
+            except Exception as exc:  # a versao ja esta registrada: o reanuncio periodico a anuncia de novo
+                log.warning("Falha ao anunciar %s (registrada; vai no proximo reanuncio): %s", d.artifact_version, exc)
                 erros[artifact_id] = str(exc)
 
         # ZONES: uma por camera; camera que ficou sem zona recebe um ZONES vazio (so se tinha zona antes).

@@ -41,6 +41,11 @@ services:
       A5_VALIDAR_CONTRATOS: ${A5_VALIDAR_CONTRATOS:-true}
       A5_RESINCRONIZAR_S: ${A5_RESINCRONIZAR_S:-60}
       A5_REANUNCIAR_A_CADA_S: ${A5_REANUNCIAR_A_CADA_S:-600}
+      # Zonas ao S1 (ZONES). PIXELS ate a calibracao do I3 ser validada com o S1 (METERS troca sozinho quando ha calibracao).
+      A5_ZONAS_COORDENADAS: ${A5_ZONAS_COORDENADAS:-PIXELS}
+      A5_ZONA_CLASSES: ${A5_ZONA_CLASSES:-pessoa}
+      A5_ZONA_HISTERESE_ENTRADA_MS: ${A5_ZONA_HISTERESE_ENTRADA_MS:-500}
+      A5_ZONA_HISTERESE_SAIDA_MS: ${A5_ZONA_HISTERESE_SAIDA_MS:-1500}
       # rules-a5-1 (confianca 0,70/0,85) ja foi enviada ao S2 nesta nuvem: o conteudo novo sai como rules-a5-2.
       A5_RULES_VERSAO_MINIMA: ${A5_RULES_VERSAO_MINIMA:-2}
       A5_REGRA_MIN_CONFIDENCE: ${A5_REGRA_MIN_CONFIDENCE:-0.30}
