@@ -202,7 +202,8 @@ h3 + .barra-linha { margin-top: 4px; }
   color: var(--mudo); font-size: 14px; pointer-events: none; text-align: center; padding: 12px;
 }
 .zone-dica[hidden] { display: none; }
-.zone-host.inteiro canvas { pointer-events: none; }
+/* Imagem inteira: o desenho fica guardado (volta se o usuario escolher "Desenhar a area"), mas some da tela. */
+.zone-host.inteiro canvas { pointer-events: none; visibility: hidden; }
 .zone-host.inteiro .zona-atual polygon { fill: #7dd3fc18; }
 .zone-host canvas { position: relative; }
 details.doc-i1 { margin-top: 12px; }
