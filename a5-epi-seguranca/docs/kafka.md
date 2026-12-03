@@ -41,9 +41,10 @@ existem para desenvolvimento local e testes (`A5_BUS=mock`). Para forçar um com
   `reference_frame.space_id`) e guarda a mais recente por câmera. Com calibração, a ZONES vai ao S1 em METERS. Sem
   calibração, como a `cam0` hoje, vai em PIXELS. Em 27/11 há calibração de `INV1`, `inf-quadra`, `inf-a4-quadra` e
   `inf-restrita-quadra`.
-- **Evidência (S4):** o clipe chega como referência `s4://clips/...`. O S4 não divulga endereço HTTP de reprodução,
-  então a tela mostra que o clipe existe, sem vídeo de demonstração. Quando o S4 divulgar,
-  `A5_S4_PLAYBACK_BASE=http://<host-do-s4>/...` transforma `s4://` em URL tocável.
+- **Evidência (S4):** o clipe chega como referência `s4://clips/...`. O vídeo toca pelo `clip_id`: o nginx do front
+  repassa `/s4-midia/{clip_id}/media` para `GET /api/v1/clips/{clip_id}/media` do S4 (`A5_S4_PLAYBACK_BASE`).
+  O endereço do S4 fica em `A5_S4_MIDIA_URL` (hoje `http://34.46.113.131:18084`). O IP do S4 não é estático
+  (S4, 03/12): se mudar, troque no `.env` e rode `docker compose up -d frontend`, sem recompilar.
 
 ## O que existe no broker (conferido em 02/12/2026, 10h)
 
