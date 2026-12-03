@@ -1,6 +1,6 @@
 # Pendências do A5 com os outros squads
 
-A5 · EPI Segurança · Squad VER-3 · atualizado em **03/12/2026, 17:15 UTC**
+A5 · EPI Segurança · Squad VER-3 · atualizado em **03/12/2026, 17:40 UTC**
 
 O A5 está no ar em http://136.111.254.249:8095. Artefatos vigentes: `ppe-a5-11`, `zones-a5-cam-epi-1`,
 `zones-a5-cam0-6`, `rules-a5-4` (aplicada pelo S2) e `routing-a5-3` (severidade Alta). Dados lidos no broker da
@@ -43,7 +43,7 @@ O que falta para o primeiro alerta real do A5:
   capacete e colete (10 s). Publicadas a `zones-a5-cam-epi-1` e a `rules-a5-4`; o S2 respondeu OK.
 - **S4:** resolvido. O `event_id` nulo vinha de um pedido do A2 sem evento, como manda o contrato. O IP do S4 não é
   estático, então o A5 passou a ler o endereço de `A5_S4_MIDIA_URL` (troca sem recompilar).
-- **P6:** cadastrou o cenário `rec-epi-01` (`cam-epi`, 1920x1080) e publica `ods.session.started` no replay.
+- **P6:** resolvido. O vídeo de 64 s é o oficial do `rec-epi-01` (`cam-epi`), com o gabarito na label.
 - **TRA-2:** o A5 não entra na matriz de aprovação.
 
 ## Por squad
@@ -84,15 +84,11 @@ O que falta para o primeiro alerta real do A5:
 - **Falta:** confirmar que é o S3 que manda o `ods.s4.capture.command` com o `event_id` do evento do S2. Sem isso,
   o clipe não fica ligado ao alerta.
 
-### P6 · Prioridade média
+### P6 · Resolvido
 
-- **Situação:** o cenário `rec-epi-01` está no catálogo (`cam-epi`).
-- **Falta:**
-    - vincular o vídeo de 64 s como oficial (com o de 8 s, o `ods.session.started` a cada LOOP zera o S1 e o S2
-      antes dos 10 s);
-    - responder se o replay passa pelo I1/I2 ou publica só os quadros, para não haver duas fontes `cam-epi` ao
-      mesmo tempo.
-- **Mensagem:** enviada em 03/12, com o link do vídeo e o gabarito.
+O vídeo de 64 s é o arquivo oficial do `rec-epi-01` (`cam-epi`, `duration_ms` 64000), com o gabarito na label. O
+replay do P6 não passa pelo I1/I2: publica só `ods.session.started`, `ods.p4.frame` e `ods.p6.replay.state`. Para não
+haver duas fontes `cam-epi`, o P6 não dispara o replay enquanto o P3 estiver rodando.
 
 ### S4 · Resolvido
 
