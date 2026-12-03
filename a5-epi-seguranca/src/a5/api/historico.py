@@ -1,7 +1,7 @@
 """RF10, RF11 - historico de alertas (vem do S3) e relatorios analiticos, com exportacao CSV."""
 import csv
 import io
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
@@ -12,6 +12,10 @@ from src.a5.modules.gestao_alertas.service import GestaoAlertasService
 
 router = APIRouter(prefix="/historico", tags=["historico-relatorios"])
 service = GestaoAlertasService()
+
+# Horario de Brasilia no CSV (quem abre e o supervisor). Sem horario de verao desde 2019: -03:00 fixo.
+# O deslocamento vai junto no ISO-8601 (ex.: 2026-12-03T18:40:21-03:00), entao o instante continua exato.
+BRASILIA = timezone(timedelta(hours=-3), "BRT")
 
 _COLUNAS = ["criado_em", "estado", "severidade", "zona_id", "epi", "pessoa_id", "alerta_id", "reconhecido_por", "reconhecido_em", "encerrado_por", "encerrado_em", "motivo_encerramento", "evidencia_url"]
 
@@ -56,10 +60,15 @@ def exportar_historico(
 ):
     """Mesmos filtros do historico, em CSV."""
     alertas = service.historico(zona_id=zona_id, usuario=usuario, estado=estado, severidade=severidade, desde=desde, ate=ate)
-    iso = lambda d: d.isoformat() if d else ""  # noqa: E731
+    def iso(d: datetime | None) -> str:
+        if d is None:
+            return ""
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(BRASILIA).isoformat(timespec="seconds")
+
     linhas = [
         [iso(a.criado_em), a.estado, a.severidade, a.zona_id, a.epi, a.pessoa_id, a.alerta_id,
-         a.reconhecido_por or "", iso(a.reconhecido_em), a.encerrado_por or "", iso(a.encerrado_em), a.evidencia_url or ""]
+         a.reconhecido_por or "", iso(a.reconhecido_em), a.encerrado_por or "", iso(a.encerrado_em),
+         a.motivo_encerramento or "", a.evidencia_url or ""]
         for a in alertas
     ]
     return _csv(linhas, _COLUNAS, "historico-a5.csv")

@@ -42,16 +42,27 @@ export function toast(mensagem: string, tipo: 'ok' | 'erro' = 'ok'): void {
   setTimeout(() => t.remove(), tipo === 'erro' ? 6000 : 3000);
 }
 
+/** Todos os horarios da tela saem no horario de Brasilia, qualquer que seja o fuso do computador. */
+export const FUSO = 'America/Sao_Paulo';
+
 export function dataHora(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('pt-BR');
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('pt-BR', { timeZone: FUSO });
+}
+
+/** So a hora (HH:MM ou HH:MM:SS), em Brasilia. */
+export function hora(quando: string | number | Date, segundos = false): string {
+  return new Date(quando).toLocaleTimeString('pt-BR', {
+    timeZone: FUSO, hour: '2-digit', minute: '2-digit', ...(segundos ? { second: '2-digit' } : {}),
+  });
 }
 
 export const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-/** Datas de <input type="date"> ('AAAA-MM-DD', dia local) -> ISO-8601 em UTC para a API. */
-export const inicioDoDia = (d: string): string | undefined => (d ? new Date(`${d}T00:00:00`).toISOString() : undefined);
-export const fimDoDia = (d: string): string | undefined => (d ? new Date(`${d}T23:59:59.999`).toISOString() : undefined);
+/** Datas de <input type="date"> ('AAAA-MM-DD', dia em Brasilia) -> ISO-8601 em UTC para a API.
+ * Brasilia esta em -03:00 o ano todo (sem horario de verao desde 2019). */
+export const inicioDoDia = (d: string): string | undefined => (d ? new Date(`${d}T00:00:00-03:00`).toISOString() : undefined);
+export const fimDoDia = (d: string): string | undefined => (d ? new Date(`${d}T23:59:59.999-03:00`).toISOString() : undefined);
 
 /** "face shield,  viseira, FACE SHIELD" -> ['face shield', 'viseira'] (sem vazios; o backend remove repetidos por caixa). */
 export function listaDeAliases(texto: string): string[] {

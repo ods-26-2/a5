@@ -6,7 +6,7 @@ import { chaveDeNotificacao, devemNotificar, devemTocarSom } from '../avisos';
 import { SEVERIDADE, nomeDaZona, nomeDoEpi } from '../rotulos';
 import { podeDesligar, sessao } from '../session';
 import type { Alerta, EPI, Ocorrencia, Politica, Severidade, ZonaCadastro } from '../types';
-import { append, dataHora, h, limpar, toast } from '../ui';
+import { append, dataHora, h, hora, limpar, toast } from '../ui';
 
 const DEMO_VIDEO =
   (import.meta.env.VITE_DEMO_VIDEO as string | undefined) ?? 'https://www.w3schools.com/html/mov_bbb.mp4';
@@ -215,7 +215,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
         ha !== null && ha !== undefined ? ` · há ${duracao(ha)}` : ''),
       h('div', { class: 'chips' },
         a?.reconhecido && h('span', { class: 'chip ok' }, 'reconhecido'),
-        a?.silenciado && h('span', { class: 'chip mudo' }, a.silenciado_ate ? `silenciado até ${new Date(a.silenciado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'silenciado'),
+        a?.silenciado && h('span', { class: 'chip mudo' }, a.silenciado_ate ? `silenciado até ${hora(a.silenciado_ate)}` : 'silenciado'),
         (o.evento_encerrado || a?.evento_encerrado) && h('span', { class: 'chip', title: 'A pessoa voltou a usar o EPI. O alerta continua aberto até alguém encerrá-lo.' }, 'situação normalizada')),
 
       !o.epi && a?.mensagem && h('p', null, a.mensagem),

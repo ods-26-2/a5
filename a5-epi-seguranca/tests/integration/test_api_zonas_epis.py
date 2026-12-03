@@ -188,6 +188,11 @@ def test_historico_tem_evidencia_e_exporta_csv():
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     linhas = r.text.lstrip("\ufeff").strip().splitlines()
     assert linhas[0].startswith("criado_em,estado,severidade,zona_id") and "user:supervisor" in linhas[1]
+    import csv
+    tabela = list(csv.reader(linhas))
+    assert all(len(l) == len(tabela[0]) for l in tabela)  # cada linha com todas as colunas (motivo incluido)
+    col = dict(zip(tabela[0], tabela[1]))
+    assert col["criado_em"].endswith("-03:00") and col["evidencia_url"].startswith("https://s4.mock.local/clips/")
 
     rel = client.get("/historico/relatorio/zona-solda-2/exportar").text.lstrip("\ufeff")
     assert "dimensao,valor,violacoes" in rel and "epi,oculos,2" in rel

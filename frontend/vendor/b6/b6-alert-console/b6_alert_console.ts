@@ -201,7 +201,8 @@ export class AlertConsole {
       const card = document.createElement('div');
       card.className = `ods-alert-card severity-${alert.severity} status-${alert.status}`;
       
-      const timeStr = new Date(alert.timestamp).toLocaleTimeString('pt-PT');
+      // A5: horario de Brasilia, qualquer que seja o fuso do computador (o kit usava o fuso local, em pt-PT).
+      const timeStr = new Date(alert.timestamp).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' });
       const statusBadge = this.getStatusBadge(alert.status);
 
       card.innerHTML = `
