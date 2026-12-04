@@ -7,8 +7,11 @@ import type { Alerta } from './types';
  */
 export interface Quem { usuario: string; papel: string }
 
+/** O administrador tem os poderes do supervisor (inclusive encerrar), entao recebe tambem os avisos dele. */
+const papeisDe = (papel: string): string[] => (papel === 'administrador' ? ['administrador', 'supervisor'] : [papel]);
+
 export const ehDestinatario = (a: Alerta, q: Quem): boolean =>
-  (a.destinatarios ?? []).some((d) => d === `user:${q.usuario}` || d === `role:${q.papel}`);
+  (a.destinatarios ?? []).some((d) => d === `user:${q.usuario}` || papeisDe(q.papel).some((p) => d === `role:${p}`));
 
 /** Alerta que ainda exige atencao: recem-criado, ou silenciado cujo prazo ja passou. */
 export function exigeAtencao(a: Alerta, agora: Date): boolean {

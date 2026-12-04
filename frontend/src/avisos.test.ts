@@ -14,6 +14,9 @@ describe('som e push dos alertas', () => {
     expect(devemTocarSom([base], sup, agora)).toHaveLength(1);
     expect(devemTocarSom([base], { usuario: 'carlos', papel: 'operador' }, agora)).toHaveLength(0);
     expect(ehDestinatario({ ...base, destinatarios: ['user:carlos'] }, { usuario: 'carlos', papel: 'operador' })).toBe(true);
+    // O administrador recebe os avisos do supervisor, mas não os do operador.
+    expect(devemTocarSom([{ ...base, destinatarios: ['role:supervisor'] }], { usuario: 'adm', papel: 'administrador' }, agora)).toHaveLength(1);
+    expect(devemTocarSom([{ ...base, destinatarios: ['role:operador'] }], { usuario: 'adm', papel: 'administrador' }, agora)).toHaveLength(0);
     expect(devemTocarSom([{ ...base, canais: ['SCREEN'] }], sup, agora)).toHaveLength(0);
     expect(devemNotificar([{ ...base, canais: ['SOUND'] }], sup, agora)).toHaveLength(0);
   });
