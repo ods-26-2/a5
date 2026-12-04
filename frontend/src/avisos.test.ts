@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chaveDeNotificacao, devemNotificar, devemTocarSom, ehDestinatario } from './avisos';
+import { avisosLigados, chaveDeNotificacao, devemNotificar, devemTocarSom, ehDestinatario, guardarAvisos } from './avisos';
 import type { Alerta } from './types';
 
 const base: Alerta = {
@@ -28,5 +28,27 @@ describe('som e push dos alertas', () => {
   it('a notificação se repete quando o silêncio expira', () => {
     const mudo = { ...base, estado: 'MUTED' as const, silenciado_ate: '2026-10-30T14:15:00Z' };
     expect(chaveDeNotificacao(base)).not.toBe(chaveDeNotificacao(mudo));
+  });
+});
+
+describe('preferência de som e notificações', () => {
+  function memoria() {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  }
+
+  it('começa ligada, só desliga quando o usuário desativa e vale por usuário', () => {
+    const s = memoria();
+    expect(avisosLigados('ana', s)).toBe(true);
+    guardarAvisos('ana', false, s);
+    expect(avisosLigados('ana', s)).toBe(false);
+    expect(avisosLigados('carlos', s)).toBe(true);
+    guardarAvisos('ana', true, s);
+    expect(avisosLigados('ana', s)).toBe(true);
+  });
+
+  it('sem armazenamento disponível, fica ligada', () => {
+    const quebrado = { getItem: () => { throw new Error('bloqueado'); } };
+    expect(avisosLigados('ana', quebrado)).toBe(true);
   });
 });

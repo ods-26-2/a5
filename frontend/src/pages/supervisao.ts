@@ -2,7 +2,7 @@ import { AlertConsole } from '../../vendor/b6/b6-alert-console/b6_alert_console'
 import { OverlayPlayer } from '../../vendor/b6/b6-overlay-player/b6_overlay_player';
 import { alertaParaConsole, resolverEpi, timelineDaOcorrencia, urlDoVideo } from '../adapters/b6';
 import { api, ApiError, ehFalhaPassageira } from '../api';
-import { chaveDeNotificacao, devemNotificar, devemTocarSom } from '../avisos';
+import { avisosLigados, chaveDeNotificacao, devemNotificar, devemTocarSom, guardarAvisos } from '../avisos';
 import { SEVERIDADE, nomeDaZona, nomeDoEpi } from '../rotulos';
 import { podeDesligar, sessao } from '../session';
 import type { Alerta, EPI, Ocorrencia, Politica, Severidade, ZonaCadastro } from '../types';
@@ -31,28 +31,62 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   const oQue = (codigo: string, titulo?: string) => (codigo ? `Sem ${epi(codigo)}` : titulo || 'Alerta');
 
   // Som e notificações (a central de alertas só diz os canais; quem toca é esta tela).
-  // O navegador exige um clique do usuário para liberar som e notificações.
-  let avisosAtivos = false;
+  // A preferência fica guardada no navegador: começa ligada e só desliga no botão "Desativar".
+  // O navegador só libera o som depois de um clique ou tecla na página; ao entrar de novo (recarregar,
+  // abrir outra aba), o som fica bloqueado até o primeiro clique em qualquer lugar da tela.
+  const usuario = sessao().usuario;
+  let avisosAtivos = avisosLigados(usuario);
   let audio: AudioContext | null = null;
   let timerSom: ReturnType<typeof setInterval> | null = null;
+  let pediuNotificacao = false;
   const jaNotificados = new Set<string>();
-  const botaoAvisos = h('button', { class: 'btn', title: 'Liga o som e as notificações dos alertas que você deve receber', onclick: () => void alternarAvisos() }, 'Ativar som e notificações');
+  const botaoAvisos = h('button', { class: 'btn', title: 'Liga ou desliga o som e as notificações dos alertas que você deve receber', onclick: () => void alternarAvisos() });
+  const avisoSomBloqueado = h('p', { class: 'aviso', hidden: true }, 'O navegador bloqueou o som até você clicar na página. Clique em qualquer lugar da tela para liberar.');
+
+  /** Pede a permissão de notificação uma vez por visita. Precisa rodar dentro de um clique (o Safari exige). */
+  function pedirNotificacao(): Promise<unknown> {
+    if (pediuNotificacao || !('Notification' in window) || !window.isSecureContext || Notification.permission !== 'default') return Promise.resolve(null);
+    pediuNotificacao = true;
+    return Notification.requestPermission();
+  }
+
+  /** Cria e tenta retomar o áudio. Sem um clique anterior na página, o navegador o deixa suspenso. */
+  function ligarAudio(): Promise<void> {
+    if (!audio) {
+      audio = new AudioContext();
+      audio.onstatechange = () => atualizarAvisos();
+    }
+    return audio.state === 'suspended' ? audio.resume().catch(() => undefined) : Promise.resolve();
+  }
+
+  function mostrarBotao() {
+    botaoAvisos.textContent = avisosAtivos ? 'Desativar som e notificações' : 'Ativar som e notificações';
+  }
 
   async function alternarAvisos() {
     avisosAtivos = !avisosAtivos;
+    guardarAvisos(usuario, avisosAtivos);
     if (avisosAtivos) {
       // O pedido de permissão sai primeiro, ainda dentro do clique: o Safari ignora o pedido feito depois de um await.
-      const pedido = 'Notification' in window && window.isSecureContext && Notification.permission === 'default'
-        ? Notification.requestPermission()
-        : Promise.resolve(null);
-      audio ??= new AudioContext();
-      await audio.resume();
+      const pedido = pedirNotificacao();
+      await ligarAudio();
       await pedido;
       toast(avisoDeNotificacao());
     }
-    botaoAvisos.textContent = avisosAtivos ? 'Desativar som e notificações' : 'Ativar som e notificações';
+    mostrarBotao();
     atualizarAvisos();
   }
+
+  // Primeiro clique ou tecla em qualquer lugar da página: libera o som e pede a notificação, se estiver ligado.
+  const liberarComGesto = () => {
+    if (!avisosAtivos) return;
+    void pedirNotificacao();
+    void ligarAudio().then(atualizarAvisos);
+  };
+  document.addEventListener('pointerdown', liberarComGesto, true);
+  document.addEventListener('keydown', liberarComGesto, true);
+  mostrarBotao();
+  if (avisosAtivos) void ligarAudio(); // já roda se houve clique antes nesta página (ex.: no login)
 
   /** Diz ao usuário o que ficou ativo (som sempre; notificação só em HTTPS e com permissão). */
   function avisoDeNotificacao(): string {
@@ -79,6 +113,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   function atualizarAvisos() {
     const u = sessao();
     const lista = [...alertas.values()];
+    avisoSomBloqueado.hidden = !(avisosAtivos && audio !== null && audio.state !== 'running');
     const tocar = avisosAtivos && devemTocarSom(lista, u).length > 0;
     if (tocar && !timerSom) { bipe(); timerSom = setInterval(bipe, 2000); }
     if (!tocar && timerSom) { clearInterval(timerSom); timerSom = null; }
@@ -105,6 +140,7 @@ export function paginaSupervisao(root: HTMLElement): () => void {
       h('div', { class: 'linha' }, botaoAvisos, h('label', { class: 'campo inline' }, 'Zona', seletorZona)),
     ),
     avisoConexao,
+    avisoSomBloqueado,
     h('div', { class: 'duas-colunas supervisao' }, h('aside', { class: 'coluna-console' }, hostConsole), painel),
   );
 
@@ -298,6 +334,8 @@ export function paginaSupervisao(root: HTMLElement): () => void {
   return () => {
     clearInterval(timer);
     if (timerSom) clearInterval(timerSom);
+    document.removeEventListener('pointerdown', liberarComGesto, true);
+    document.removeEventListener('keydown', liberarComGesto, true);
     void audio?.close();
   };
 }

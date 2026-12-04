@@ -25,3 +25,17 @@ export const devemNotificar = (alertas: Alerta[], q: Quem, agora = new Date()): 
 
 /** Chave de uma notificacao: o mesmo alerta volta a notificar depois de um silencio que expirou. */
 export const chaveDeNotificacao = (a: Alerta): string => `${a.alerta_id}|${a.estado}|${a.silenciado_ate ?? ''}`;
+
+/**
+ * Preferencia de som e notificacoes, guardada no navegador por usuario. Comeca ligada (quem precisa
+ * reagir nao esta olhando a tela) e so desliga quando o usuario clica em "Desativar".
+ */
+const chaveAvisos = (usuario: string) => `a5.avisos.${usuario}`;
+
+export function avisosLigados(usuario: string, armazenamento: Pick<Storage, 'getItem'> = localStorage): boolean {
+  try { return armazenamento.getItem(chaveAvisos(usuario)) !== 'desligado'; } catch { return true; }
+}
+
+export function guardarAvisos(usuario: string, ligado: boolean, armazenamento: Pick<Storage, 'setItem'> = localStorage): void {
+  try { armazenamento.setItem(chaveAvisos(usuario), ligado ? 'ligado' : 'desligado'); } catch { /* storage indisponivel */ }
+}
