@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     p6_cameras: str = ""
     # Com o P6 pelo Kafka, incluir tambem as cameras de demonstracao do mock (cam-galpao, cam-linha-1...)
     p6_incluir_mock: bool = False
+    # Fotos de referencia das cameras, usadas como fundo ao desenhar a zona: <pasta>/<camera_id>.jpg (ou .png/.webp).
+    # O 6c nao tem "foto parada" de uma camera; sem foto, o fundo e o desenho de referencia no tamanho da camera.
+    quadros_dir: str = "quadros"
 
     # MUTE exige mute_until (6c): duracao padrao do silenciamento quando o usuario nao informa.
     silencio_padrao_minutos: int = 15

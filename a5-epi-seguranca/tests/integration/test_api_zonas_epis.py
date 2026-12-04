@@ -95,6 +95,23 @@ def test_frame_da_camera_vem_do_p6_mock():
     assert client.get("/cameras/cam-fantasma/frame").status_code == 404
 
 
+def test_frame_usa_a_foto_de_referencia_da_camera_quando_existe(tmp_path, monkeypatch):
+    from src.a5.config import settings
+
+    jpg = b"\xff\xd8\xff\xe0foto-da-camera"
+    (tmp_path / "cam-galpao.jpg").write_bytes(jpg)
+    (tmp_path / "cam-fantasma.jpg").write_bytes(jpg)
+    monkeypatch.setattr(settings, "quadros_dir", str(tmp_path))
+    r = client.get("/cameras/cam-galpao/frame")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content == jpg
+    assert r.headers["x-frame-simulado"] == "false" and r.headers["x-frame-origem"] == "referencia"
+    # camera sem foto: segue o desenho de referencia; camera que nao existe: 404 mesmo com foto na pasta
+    assert client.get("/cameras/cam-doca/frame").headers["content-type"].startswith("image/svg+xml")
+    assert client.get("/cameras/cam-fantasma/frame").status_code == 404
+    # id com caminho nao le arquivo fora da pasta
+    assert client.get("/cameras/..%2Fcam-galpao/frame").status_code == 404
+
+
 def test_artefatos_publicados_pela_api():
     _zona("z-doc", "cam-doca", nome="Doca", poligono=TRI)  # cam-doca: 1280x720
     client.post("/politica/zonas/z-doc", json={"zona": {"id": "z-doc"}, "equipamentos_obrigatorios": ["capacete", "luvas"]})
